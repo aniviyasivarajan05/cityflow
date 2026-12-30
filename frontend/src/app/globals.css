@@ -1,5 +1,46 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --font-sans: var(--font-plex), system-ui, sans-serif;
+
+  /* Remove the Tailwind palette so that only the tokens below can be used. */
+  --color-*: initial;
+
+  --color-white: #ffffff;
+  --color-page: #f7f8fa;
+  --color-line: #e3e7ed;
+  --color-ink: #1f2a3d;
+  --color-ink-muted: #5b677a;
+
+  /* Contrast with white is 3.97:1, enough for shapes and icons but not for text. */
+  --color-brand: #d9560b;
+
+  --color-data-temperature: #7252d8;
+  --color-data-rain: #2563eb;
+  --color-data-pm2-5: #c4387f;
+  --color-data-pm10: #0284c7;
+  --color-map-marker: #2563eb;
+
+  /* Status only, always shown with a text label. */
+  --color-success: #15803d;
+  --color-warning: #b45309;
+  --color-danger: #b91c1c;
+}
+
+@layer base {
+  body {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+}
+
+/* Drawn inside the edge because the containers clip anything outside it. */
+.maplibregl-canvas:focus-visible,
+.recharts-surface:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: -2px;
 }

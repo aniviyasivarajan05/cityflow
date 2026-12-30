@@ -7,15 +7,19 @@
 | Frontend | `frontend/` | Web interface, rendered with Next.js |
 | Backend | `backend/` | HTTP API, configuration and service checks |
 | PostgreSQL with PostGIS | `docker-compose.yml` | Relational and geospatial storage |
-| Redis | `docker-compose.yml` | In-memory data store |
+| Redis | `docker-compose.yml` | Cache for weather and air quality |
+| Open-Meteo | External service | Weather and air quality data |
+| OpenFreeMap | External service | Map style and tiles |
 
-PostgreSQL and Redis are provisioned and monitored. No application data is stored in them yet.
+PostgreSQL is provisioned and monitored. No application data is stored in it yet.
 
 ## How the components connect
 
 1. The browser loads the web application from the frontend on port 3000.
 2. The Overview page calls the backend from the browser at `NEXT_PUBLIC_API_BASE_URL`. The backend accepts browser requests from the origins in `CORS_ORIGINS`.
-3. The backend connects to PostgreSQL on port 5433 and Redis on port 6379 when readiness is requested.
+3. The browser loads the map style and tiles directly from OpenFreeMap.
+4. The backend requests weather and air quality from Open-Meteo and caches them in Redis on port 6379.
+5. The backend connects to PostgreSQL on port 5433 and to Redis when readiness is requested.
 
 Both data services listen on `127.0.0.1` only, so other machines on the network cannot reach them. Host port 5433 avoids a clash with a local PostgreSQL installation.
 
@@ -28,6 +32,7 @@ Both data services listen on `127.0.0.1` only, so other machines on the network 
 | `app/api/v1/` | Version 1 endpoints |
 | `app/core/` | Settings, logging and error handling |
 | `app/schemas/` | Response models |
+| `app/services/` | Open-Meteo client and response cache |
 | `app/database/` | PostgreSQL and Redis connections and readiness checks |
 
 **Startup.** The application opens no connections at startup, so it runs when PostgreSQL or Redis is unavailable.
@@ -46,6 +51,18 @@ Both data services listen on `127.0.0.1` only, so other machines on the network 
 
 The underlying cause of a failure is written to the log and left out of the response.
 
+**Live data.** The `current` and `hourly` endpoints under `/api/v1/weather` and `/api/v1/air-quality` follow the same steps:
+
+1. Look up the configured coordinates in Redis and return the cached response if there is one.
+2. Otherwise request the values from Open-Meteo, limited by `OPEN_METEO_TIMEOUT_SECONDS`, and validate them.
+3. Cache the response for `LIVE_DATA_CACHE_SECONDS`, 15 minutes by default.
+
+Each cache operation is limited to half a second. If Redis is unavailable, the response comes straight from Open-Meteo. If Open-Meteo fails or returns invalid data, the endpoint returns 503 and nothing is cached. A measurement the provider does not supply is returned as `null`.
+
+For current values, `updated_at` is the time the values apply to, as given by the provider. For hourly forecasts it is the time the forecast was retrieved, because the provider does not state when the model ran. Hourly rain is the total for the hour ending at the given time.
+
+All times are returned in UTC. `/api/v1/city` supplies the city's time zone for display.
+
 **Errors.** Failed requests share one format:
 
 ```json
@@ -61,11 +78,17 @@ The underlying cause of a failure is written to the log and left out of the resp
 | Path | Content |
 | --- | --- |
 | `src/app/` | Layout and pages |
+| `src/app/globals.css` | Colour tokens and focus styles |
 | `src/components/` | Interface components |
 | `src/config/navigation.ts` | Sidebar entries |
-| `src/lib/` | API client and request state |
+| `src/lib/` | API client, request state and formatting |
+| `src/test/` | Shared test data |
 
-The city and API status panels load independently. Each has loading, error and success states, and the error state offers a retry.
+The city is loaded once by `CityProvider`, which supplies the top bar, the map and the time zone for every displayed time. The system status, weather, air quality and forecast panels load independently. Each has loading, unavailable and success states, and the unavailable state offers a retry. The map also reports when its style or tiles cannot be loaded.
+
+Temperature and rainfall are drawn as two plots over one time axis, because their units differ. Each forecast panel includes a table of its hourly values.
+
+Colours are defined once as tokens in `globals.css`, and the default Tailwind palette is removed. The favicon `src/app/icon.svg` is a standalone file, so it repeats the logo colours. Green, amber and red are reserved for status and always appear with a text label. White text on the brand orange does not meet WCAG AA, so orange is used for shapes and icons only.
 
 To add a page, create its route in `src/app/` and add an entry to `src/config/navigation.ts`.
 

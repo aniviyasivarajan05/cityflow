@@ -20,6 +20,7 @@ def settings() -> Settings:
         city_country="India",
         city_latitude=9.9312,
         city_longitude=76.2673,
+        city_timezone="Asia/Kolkata",
         readiness_timeout_seconds=0.05,
     )
 

@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -27,6 +28,7 @@ class Settings(BaseSettings):
     city_country: str = "India"
     city_latitude: float = Field(default=10.5276, ge=-90, le=90)
     city_longitude: float = Field(default=76.2144, ge=-180, le=180)
+    city_timezone: str = "Asia/Kolkata"
 
     postgres_host: str = "127.0.0.1"
     postgres_port: int = Field(default=5433, ge=1, le=65535)
@@ -38,6 +40,20 @@ class Settings(BaseSettings):
     redis_port: int = Field(default=6379, ge=1, le=65535)
 
     readiness_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
+
+    open_meteo_weather_base_url: str = "https://api.open-meteo.com"
+    open_meteo_air_quality_base_url: str = "https://air-quality-api.open-meteo.com"
+    open_meteo_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+    live_data_cache_seconds: int = Field(default=900, ge=1)
+
+    @field_validator("city_timezone")
+    @classmethod
+    def check_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (KeyError, ValueError, OSError) as exc:
+            raise ValueError(f"Unknown IANA time zone: {value!r}") from exc
+        return value
 
     @field_validator("cors_origins", mode="before")
     @classmethod

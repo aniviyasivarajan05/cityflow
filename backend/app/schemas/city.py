@@ -7,3 +7,4 @@ class City(BaseModel):
     country: str
     latitude: float
     longitude: float
+    timezone: str

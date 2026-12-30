@@ -1,20 +1,26 @@
-import { ApiStatusPanel } from "@/components/api-status-panel";
-import { CityPanel } from "@/components/city-panel";
+import { AirQualityForecastPanel } from "@/components/air-quality-forecast-panel";
+import { AirQualityPanel } from "@/components/air-quality-panel";
+import { DataSources } from "@/components/data-sources";
+import { MapPanel } from "@/components/map-panel";
+import { WeatherForecastPanel } from "@/components/weather-forecast-panel";
+import { WeatherPanel } from "@/components/weather-panel";
 
 export default function OverviewPage() {
   return (
-    <>
-      <h1 className="text-2xl font-semibold">Overview</h1>
-      <p className="mt-3 max-w-2xl leading-relaxed text-slate-700">
-        CityFlow is an urban mobility platform being built for traffic
-        forecasting, congestion analysis, routing and simulation. This release
-        provides the platform foundation: city configuration and service
-        monitoring.
-      </p>
-      <div className="mt-8 grid gap-4 lg:grid-cols-2">
-        <CityPanel />
-        <ApiStatusPanel />
+    <div className="space-y-4">
+      <h1 className="text-[22px] leading-8 font-semibold">Overview</h1>
+      <div className="grid gap-4 lg:h-[calc(100dvh-12rem)] lg:min-h-[35rem] lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <MapPanel />
+        <div className="grid min-w-0 gap-4 md:grid-cols-2 lg:grid-cols-1 lg:grid-rows-2">
+          <WeatherPanel />
+          <AirQualityPanel />
+        </div>
       </div>
-    </>
+      <div className="grid gap-4 xl:grid-cols-2">
+        <WeatherForecastPanel />
+        <AirQualityForecastPanel />
+      </div>
+      <DataSources />
+    </div>
   );
 }

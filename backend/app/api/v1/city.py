@@ -14,4 +14,5 @@ async def read_city(settings: SettingsDep) -> City:
         country=settings.city_country,
         latitude=settings.city_latitude,
         longitude=settings.city_longitude,
+        timezone=settings.city_timezone,
     )

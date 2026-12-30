@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from app.schemas.error import ErrorBody, ErrorResponse
+from app.services.open_meteo import ProviderError
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,10 @@ async def handle_validation_error(
     return error_response(422, "Request validation failed", jsonable_encoder(details))
 
 
+async def handle_provider_error(request: Request, exc: ProviderError) -> JSONResponse:
+    return error_response(503, str(exc))
+
+
 async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
     logger.error(
         "Unhandled error on %s %s", request.method, request.url.path, exc_info=exc
@@ -46,4 +51,5 @@ async def handle_unexpected_error(request: Request, exc: Exception) -> JSONRespo
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(HTTPException, handle_http_error)
     app.add_exception_handler(RequestValidationError, handle_validation_error)
+    app.add_exception_handler(ProviderError, handle_provider_error)
     app.add_exception_handler(Exception, handle_unexpected_error)

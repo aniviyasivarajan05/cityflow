@@ -1,20 +1,23 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { CityProvider } from "@/components/city-provider";
+import { TopBar } from "@/components/top-bar";
+import { respond } from "@/test/fixtures";
 import OverviewPage from "./page";
 
-const city = {
-  name: "Thrissur",
-  state: "Kerala",
-  country: "India",
-  latitude: 10.5276,
-  longitude: 76.2144,
-};
-
-async function respond(url: string): Promise<Response> {
-  return Response.json(url.endsWith("/city") ? city : { status: "ok" });
-}
+// The map needs WebGL and is covered by its own test.
+vi.mock("@/components/city-map", () => ({ CityMap: () => <p>Map</p> }));
 
 const fetchMock = vi.fn(respond);
+
+function renderPage() {
+  render(
+    <CityProvider>
+      <TopBar />
+      <OverviewPage />
+    </CityProvider>,
+  );
+}
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -26,29 +29,40 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("shows the description, city and API status", async () => {
+test("shows the city, map, conditions, forecasts and system status", async () => {
   fetchMock.mockImplementation(respond);
-  render(<OverviewPage />);
+  renderPage();
 
-  expect(screen.getByRole("heading", { name: "Overview" })).toBeTruthy();
-  expect(screen.getByText(/urban mobility platform/)).toBeTruthy();
-  expect(screen.getByText("Checking the API…")).toBeTruthy();
-  expect(await screen.findByText("Operational")).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Overview");
+  expect(screen.getByText("Loading weather…")).toBeTruthy();
   expect(await screen.findByText("Thrissur")).toBeTruthy();
   expect(screen.getByText("Kerala, India")).toBeTruthy();
+  expect(screen.getByText("Map")).toBeTruthy();
+  expect(await screen.findByText("31.4")).toBeTruthy();
+  expect(await screen.findAllByText(/Modelled forecast/)).toHaveLength(2);
+  expect(
+    await screen.findByRole("button", { name: /System status:\s*Operational/ }),
+  ).toBeTruthy();
 });
 
 test("shows errors when the backend is unavailable and recovers on retry", async () => {
   fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
-  render(<OverviewPage />);
+  renderPage();
 
-  expect(await screen.findByText("Unavailable")).toBeTruthy();
-  expect(await screen.findByText("City not loaded")).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "Overview" })).toBeTruthy();
-  expect(screen.queryByText("Operational")).toBeNull();
+  expect(
+    await screen.findByRole("button", { name: /System status:\s*Unavailable/ }),
+  ).toBeTruthy();
+  expect(await screen.findByText("City unavailable")).toBeTruthy();
+  expect(screen.getByText("Map unavailable")).toBeTruthy();
+  expect(await screen.findByText("Weather unavailable")).toBeTruthy();
+  expect(await screen.findAllByText("Forecast unavailable")).toHaveLength(2);
 
   fetchMock.mockImplementation(respond);
-  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+  fireEvent.click(screen.getByText("Check again"));
+  fireEvent.click(screen.getByRole("button", { name: "Reload map" }));
 
-  expect(await screen.findByText("Operational")).toBeTruthy();
+  expect(
+    await screen.findByRole("button", { name: /System status:\s*Operational/ }),
+  ).toBeTruthy();
+  expect(await screen.findByText("Thrissur")).toBeTruthy();
 });

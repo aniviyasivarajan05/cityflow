@@ -2,21 +2,26 @@ import { useId, type ReactNode } from "react";
 
 interface PanelProps {
   title: string;
+  /** Shown at the end of the title row. */
+  aside?: ReactNode;
   children: ReactNode;
 }
 
-export function Panel({ title, children }: PanelProps) {
+export function Panel({ title, aside, children }: PanelProps) {
   const titleId = useId();
 
   return (
     <section
       aria-labelledby={titleId}
-      className="rounded-lg border border-slate-200 bg-white p-6"
+      className="flex min-w-0 flex-col rounded-md border border-line bg-white"
     >
-      <h2 id={titleId} className="text-sm font-semibold text-slate-600">
-        {title}
-      </h2>
-      <div className="mt-3">{children}</div>
+      <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line px-4 py-2">
+        <h2 id={titleId} className="font-semibold">
+          {title}
+        </h2>
+        {aside}
+      </div>
+      {children}
     </section>
   );
 }

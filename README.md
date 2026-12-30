@@ -2,16 +2,19 @@
 
 CityFlow is an intelligent urban mobility platform for traffic forecasting, congestion analysis, routing and simulation. The pilot city is Thrissur, Kerala, India, and the city is set through configuration.
 
-The current release is the platform foundation: a web application, an API that serves the city configuration and service health, and the PostGIS and Redis services. The mobility modules are listed under [Roadmap](#roadmap).
+The current release provides an Overview page with an interactive city map, current weather and air quality, 24-hour forecast charts and system status. It is backed by an API with PostGIS and Redis. The mobility modules are listed under [Roadmap](#roadmap).
 
 ## Architecture
 
 ```text
 Browser ── Next.js frontend (port 3000)
    │
+   ├────── OpenFreeMap (map style and tiles)
+   │
    └────── FastAPI backend (port 8000)
               ├── PostgreSQL with PostGIS (host port 5433)
-              └── Redis (host port 6379)
+              ├── Redis (host port 6379)
+              └── Open-Meteo (weather and air quality)
 ```
 
 The frontend and backend run directly on the host. Docker Compose runs PostgreSQL and Redis. See [docs/architecture.md](docs/architecture.md) for details.
@@ -20,8 +23,8 @@ The frontend and backend run directly on the host. Docker Compose runs PostgreSQ
 
 | Area | Technology |
 | --- | --- |
-| Frontend | Next.js (App Router), React, TypeScript, Tailwind CSS |
-| Backend | Python 3.12, FastAPI, Pydantic |
+| Frontend | Next.js (App Router), React, TypeScript, Tailwind CSS, MapLibre GL JS, Recharts, Lucide icons |
+| Backend | Python 3.12, FastAPI, Pydantic, HTTPX2 |
 | Data services | PostgreSQL 17 with PostGIS 3.5, Redis 8 |
 | Testing | Pytest, Vitest, Testing Library |
 
@@ -49,6 +52,8 @@ Requirements: Python 3.12, Node.js 22 or later, and Docker Desktop. Commands are
    ```powershell
    npm.cmd --prefix frontend ci
    ```
+
+   The IBM Plex Sans font is downloaded when the frontend is built and then served by the application, so a build needs an internet connection.
 
 PostgreSQL applies `POSTGRES_PASSWORD` only when its volume is first created. Changing the variable later does not change the password of an existing database.
 
@@ -82,7 +87,9 @@ Stop PostgreSQL and Redis with `docker compose down`. The database volume is kep
 
 ## Configuration
 
-All settings live in `.env` at the project root and are described in [.env.example](.env.example). To use another city, change the `CITY_*` variables and restart the backend.
+All settings live in `.env` at the project root and are described in [.env.example](.env.example). To use another city, change the `CITY_*` variables, including `CITY_TIMEZONE`, and restart the backend.
+
+The Open-Meteo addresses, request timeout and cache duration are set by the `OPEN_METEO_*` and `LIVE_DATA_CACHE_SECONDS` variables. The defaults need no API key.
 
 ## API
 
@@ -91,7 +98,11 @@ All settings live in `.env` at the project root and are described in [.env.examp
 | `GET /` | Application name, version and environment |
 | `GET /api/v1/health` | API status, without contacting other services |
 | `GET /api/v1/health/ready` | PostgreSQL and Redis status; 503 if either is down |
-| `GET /api/v1/city` | Configured city and its coordinates |
+| `GET /api/v1/city` | Configured city, its coordinates and time zone |
+| `GET /api/v1/weather/current` | Temperature, rain, wind and visibility; 503 if the provider fails |
+| `GET /api/v1/weather/hourly` | Temperature and rain for the next 24 hours; 503 if the provider fails |
+| `GET /api/v1/air-quality/current` | PM2.5, PM10 and US AQI; 503 if the provider fails |
+| `GET /api/v1/air-quality/hourly` | PM2.5 and PM10 for the next 24 hours; 503 if the provider fails |
 
 ## Testing
 
@@ -104,7 +115,19 @@ npm.cmd --prefix frontend run build
 docker compose config --quiet
 ```
 
-The tests do not need Docker or a running backend.
+The tests do not need Docker, a running backend or an internet connection.
+
+## Data and map attribution
+
+| Source | Used for | Terms |
+| --- | --- | --- |
+| [Open-Meteo](https://open-meteo.com/) | Weather and air quality | Data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the free API is for [non-commercial use](https://open-meteo.com/en/terms) |
+| [Copernicus Atmosphere Monitoring Service](https://atmosphere.copernicus.eu/) | Air quality model data supplied through Open-Meteo | Attribution required |
+| [OpenFreeMap](https://openfreemap.org) | Map style and tile hosting | Attribution required |
+| [OpenMapTiles](https://www.openmaptiles.org/) | Map schema and style | Attribution required |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) | Map data | [ODbL](https://opendatacommons.org/licenses/odbl/) |
+
+Attribution appears on the map and at the foot of the Overview page, and must stay visible. Weather and air quality values are model estimates for the city coordinates, not readings from local sensors.
 
 ## Roadmap
 

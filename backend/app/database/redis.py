@@ -5,11 +5,15 @@ from redis.backoff import NoBackoff
 from app.core.config import Settings
 
 
-async def ping_redis(settings: Settings) -> None:
+def open_redis(settings: Settings) -> Redis:
     # Retries are disabled so an outage is reported at once.
-    async with Redis(
+    return Redis(
         host=settings.redis_host,
         port=settings.redis_port,
         retry=Retry(NoBackoff(), 0),
-    ) as client:
+    )
+
+
+async def ping_redis(settings: Settings) -> None:
+    async with open_redis(settings) as client:
         await client.ping()
