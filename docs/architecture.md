@@ -7,6 +7,7 @@
 | Frontend | `frontend/` | Web interface, rendered with Next.js |
 | Backend | `backend/` | HTTP API, configuration and service checks |
 | Data pipeline | `data_pipeline/` | Import and analysis of historical traffic data |
+| Forecasting | `forecasting/` | Training and evaluation of speed forecasts on historical data |
 | PostgreSQL with PostGIS | `docker-compose.yml` | Relational and geospatial storage |
 | Redis | `docker-compose.yml` | Cache for weather, air quality and traffic analytics |
 | Open-Meteo | External service | Weather and air quality data |
@@ -22,6 +23,7 @@ PostgreSQL stores the historical traffic data in the `traffic` schema. The backe
 4. The backend requests weather and air quality from Open-Meteo and caches them in Redis on port 6379.
 5. The backend reads traffic aggregates from PostgreSQL on port 5433 and caches the responses in Redis. It also checks both services when readiness is requested.
 6. The data pipeline runs on demand from the command line, independently of the backend. It writes Parquet files below `data/` and loads PostgreSQL. See [data-pipeline.md](data-pipeline.md).
+7. The forecasting package runs on demand from the command line. It reads the Parquet files and writes models and reports below `data/forecasting/`. The backend and frontend do not use it. See [forecasting.md](forecasting.md).
 
 Both data services listen on `127.0.0.1` only, so other machines on the network cannot reach them. Host port 5433 avoids a clash with a local PostgreSQL installation.
 

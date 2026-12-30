@@ -6,6 +6,7 @@
 # Python
 .venv/
 .venv-pipeline/
+.venv-forecasting/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -20,10 +21,13 @@ coverage/
 next-env.d.ts
 *.tsbuildinfo
 
-# Datasets, model files and uploads
+# Datasets, model files, experiment tracking and uploads
 /data/
 /datasets/
 /models/
+mlruns/
+mlartifacts/
+mlflow.db
 /uploads/
 /backend/uploads/
 *.csv
@@ -46,3 +50,5 @@ next-env.d.ts
 .vscode/
 .DS_Store
 Thumbs.db
+
+.venv-*/

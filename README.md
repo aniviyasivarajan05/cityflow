@@ -26,6 +26,7 @@ The frontend and backend run directly on the host. Docker Compose runs PostgreSQ
 | Frontend | Next.js (App Router), React, TypeScript, Tailwind CSS, MapLibre GL JS, Recharts, Lucide icons |
 | Backend | Python 3.12, FastAPI, Pydantic, HTTPX2 |
 | Data pipeline | Python 3.12, pandas, PyArrow, SQLAlchemy, Alembic |
+| Forecasting | Python 3.12, scikit-learn, LightGBM, XGBoost, Optuna, MLflow |
 | Data services | PostgreSQL 17 with PostGIS 3.5, Redis 8 |
 | Testing | Pytest, Vitest, Testing Library |
 
@@ -104,6 +105,18 @@ py -3.12 -m venv .venv-pipeline
 
 PostgreSQL must be running. The Traffic Analytics page at http://localhost:3000/analytics shows the results and needs this step first. See [docs/data-pipeline.md](docs/data-pipeline.md) for the separate stages, cleaning rules, definitions and limitations.
 
+## Speed forecasting
+
+`forecasting/` trains and evaluates models that forecast freeway speeds 15 to 120 minutes ahead from the PEMS-BAY data. They are trained on Bay Area freeways, are not validated for Thrissur and are not yet part of the API or the web application. The package has its own virtual environment and needs the output of the data pipeline:
+
+```powershell
+py -3.12 -m venv .venv-forecasting
+.\.venv-forecasting\Scripts\python.exe -m pip install -r forecasting\requirements-dev.txt
+.\.venv-forecasting\Scripts\python.exe -m forecasting run
+```
+
+A complete run takes several hours and can be interrupted and continued. See [docs/forecasting.md](docs/forecasting.md) for the method and results and [docs/model-card.md](docs/model-card.md) for the intended use and limitations.
+
 ## API
 
 | Endpoint | Response |
@@ -129,6 +142,7 @@ The analytics endpoints accept `start_date`, `end_date` and `day_type` (`all`, `
 ```powershell
 .\.venv\Scripts\python.exe -m pytest backend
 .\.venv-pipeline\Scripts\python.exe -m pytest data_pipeline
+.\.venv-forecasting\Scripts\python.exe -m pytest forecasting
 npm.cmd --prefix frontend run lint
 npm.cmd --prefix frontend run typecheck
 npm.cmd --prefix frontend test
@@ -154,7 +168,7 @@ Map, weather and air quality attribution appears on the map and at the foot of e
 ## Roadmap
 
 - Live traffic data for the pilot city
-- Traffic forecasting
+- Traffic forecasts for the pilot city
 - Congestion analysis for the pilot city
 - Routing
 - Simulation
