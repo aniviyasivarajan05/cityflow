@@ -1,0 +1,47 @@
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node.js and Next.js
+node_modules/
+.next/
+out/
+build/
+dist/
+coverage/
+next-env.d.ts
+*.tsbuildinfo
+
+# Datasets, model files and uploads
+/data/
+/datasets/
+/models/
+/uploads/
+/backend/uploads/
+*.csv
+*.parquet
+*.geojson
+*.osm
+*.pbf
+*.gpkg
+*.h5
+*.joblib
+*.onnx
+*.pkl
+*.pt
+*.pth
+*.safetensors
+
+# Logs, editors and operating systems
+*.log
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
