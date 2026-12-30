@@ -2,7 +2,7 @@
 
 CityFlow is an intelligent urban mobility platform for traffic forecasting, congestion analysis, routing and simulation. The pilot city is Thrissur, Kerala, India, and the city is set through configuration.
 
-The current release provides an Overview page with an interactive city map, current weather and air quality, 24-hour forecast charts and system status. It is backed by an API with PostGIS and Redis. The mobility modules are listed under [Roadmap](#roadmap).
+The current release provides an Overview page with an interactive city map, current weather and air quality, 24-hour forecast charts and system status, and a Traffic Analytics page with historical freeway speeds from the San Francisco Bay Area. It is backed by an API with PostGIS and Redis. The mobility modules are listed under [Roadmap](#roadmap).
 
 ## Architecture
 
@@ -90,7 +90,7 @@ Stop PostgreSQL and Redis with `docker compose down`. The database volume is kep
 
 All settings live in `.env` at the project root and are described in [.env.example](.env.example). To use another city, change the `CITY_*` variables, including `CITY_TIMEZONE`, and restart the backend.
 
-The Open-Meteo addresses, request timeout and cache duration are set by the `OPEN_METEO_*` and `LIVE_DATA_CACHE_SECONDS` variables. The defaults need no API key. The web application refreshes its data at the same interval as the cache duration.
+The Open-Meteo addresses, request timeout and cache duration are set by the `OPEN_METEO_*` and `LIVE_DATA_CACHE_SECONDS` variables. The defaults need no API key. The web application refreshes its data at the same interval as the cache duration. `ANALYTICS_CACHE_SECONDS` and `ANALYTICS_TIMEOUT_SECONDS` apply to traffic analytics.
 
 ## Traffic data
 
@@ -102,7 +102,7 @@ py -3.12 -m venv .venv-pipeline
 .\.venv-pipeline\Scripts\python.exe -m data_pipeline run
 ```
 
-PostgreSQL must be running. See [docs/data-pipeline.md](docs/data-pipeline.md) for the separate stages, cleaning rules and limitations.
+PostgreSQL must be running. The Traffic Analytics page at http://localhost:3000/analytics shows the results and needs this step first. See [docs/data-pipeline.md](docs/data-pipeline.md) for the separate stages, cleaning rules, definitions and limitations.
 
 ## API
 
@@ -116,6 +116,13 @@ PostgreSQL must be running. See [docs/data-pipeline.md](docs/data-pipeline.md) f
 | `GET /api/v1/weather/hourly` | Temperature and rain for the next 24 hours; 503 if the provider fails |
 | `GET /api/v1/air-quality/current` | PM2.5, PM10 and US AQI; 503 if the provider fails |
 | `GET /api/v1/air-quality/hourly` | PM2.5 and PM10 for the next 24 hours; 503 if the provider fails |
+| `GET /api/v1/analytics/summary` | Historical traffic: key figures, speed distribution and patterns of the whole period |
+| `GET /api/v1/analytics/hourly-profile` | Speed and congestion by hour, for weekdays and weekends |
+| `GET /api/v1/analytics/heatmap` | Speed and congestion by weekday and hour |
+| `GET /api/v1/analytics/sensors` | Sensors, most congested first; `min_coverage` and `limit` |
+| `GET /api/v1/analytics/sensors/{sensor_id}` | One sensor with its hourly profile; 404 if unknown |
+
+The analytics endpoints accept `start_date`, `end_date` and `day_type` (`all`, `weekday` or `weekend`), and return 503 if the database is unavailable.
 
 ## Testing
 
@@ -129,7 +136,7 @@ npm.cmd --prefix frontend run build
 docker compose config --quiet
 ```
 
-The tests do not need a running backend or an internet connection. The database tests of the pipeline create a temporary database and are skipped when PostgreSQL is not running. All other tests run without Docker.
+The tests do not need a running backend or an internet connection. The database tests of the pipeline and of the analytics endpoints create temporary databases and are skipped when PostgreSQL is not running. All other tests run without Docker.
 
 ## Data and map attribution
 
@@ -142,12 +149,12 @@ The tests do not need a running backend or an internet connection. The database 
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | Map data | [ODbL](https://opendatacommons.org/licenses/odbl/) |
 | [PEMS-BAY](https://doi.org/10.5281/zenodo.5146275) | Historical freeway speeds, San Francisco Bay Area | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
-Map, weather and air quality attribution appears on the map and at the foot of the Overview page, and must stay visible. Weather and air quality values are model estimates for the city coordinates, not readings from local sensors.
+Map, weather and air quality attribution appears on the map and at the foot of each page, and must stay visible. Traffic data is credited at the foot of the Traffic Analytics page. Weather and air quality values are model estimates for the city coordinates, not readings from local sensors.
 
 ## Roadmap
 
 - Live traffic data for the pilot city
 - Traffic forecasting
-- Congestion analysis
+- Congestion analysis for the pilot city
 - Routing
 - Simulation

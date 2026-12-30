@@ -108,8 +108,8 @@ def cache(monkeypatch: pytest.MonkeyPatch) -> dict[str, tuple[str, int]]:
     async def read(settings: Settings, key: str) -> str | None:
         return entries[key][0] if key in entries else None
 
-    async def write(settings: Settings, key: str, value: str) -> None:
-        entries[key] = (value, settings.live_data_cache_seconds)
+    async def write(settings: Settings, key: str, value: str, seconds: int) -> None:
+        entries[key] = (value, seconds)
 
     monkeypatch.setattr("app.services.cache.read_cache", read)
     monkeypatch.setattr("app.services.cache.write_cache", write)

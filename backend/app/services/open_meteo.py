@@ -18,6 +18,7 @@ from app.schemas.live_data import (
     HourlyWeather,
     WeatherHour,
 )
+from app.services.errors import ServiceUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -25,10 +26,6 @@ SOURCE = DataSource(name="Open-Meteo", url="https://open-meteo.com/")
 FORECAST_HOURS = 24
 HOUR = timedelta(hours=1)
 QUARTER_HOUR = timedelta(minutes=15)
-
-
-class ProviderError(Exception):
-    """The message is returned to API clients."""
 
 
 class WeatherValues(BaseModel):
@@ -112,7 +109,7 @@ async def fetch_payload[T: BaseModel](
         )
     except (TimeoutError, httpx2.HTTPError, ValidationError) as exc:
         logger.warning("Open-Meteo request to %s failed: %r", url, exc)
-        raise ProviderError("The data provider is temporarily unavailable") from exc
+        raise ServiceUnavailableError("The data provider is temporarily unavailable") from exc
 
 
 async def fetch_weather(

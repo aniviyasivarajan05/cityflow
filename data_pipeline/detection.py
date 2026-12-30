@@ -19,9 +19,10 @@ NETWORK_REPEAT_SHARE = 0.9
 COPY_SHARE = 0.9
 # Allows for the day with 23 hours when clocks go forward.
 COPY_MIN_READINGS = READINGS_PER_DAY - READINGS_PER_HOUR
+PARTIAL_COPY_SHARE = 0.6
 # Two sensors can both be stuck at the same speed. A day with more different speeds
 # than this cannot match another sensor by chance.
-VARYING_SPEEDS = 12
+VARYING_SPEEDS = 5
 
 COPY_COLUMNS = [
     "sensor_id",
@@ -106,18 +107,20 @@ def group_varying_days(arranged: np.ndarray) -> dict[bytes, list[tuple[int, int]
 
 def find_copied_days(
     values: np.ndarray, local_index: pd.DatetimeIndex, sensor_ids: list[str]
-) -> tuple[pd.DataFrame, int]:
-    """List the later day of each pair of matching days, with the best earlier match.
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """List copied sensor-days with their source, and separately the partial copies.
 
-    A day copies an earlier day of the same sensor if nearly all readings agree at the
-    same local times, or a day of another sensor if all of them agree. The second result
-    counts sensor-days that equal another sensor on the same day. They have no later
-    copy and are not listed.
+    A day is a copy if one of these holds:
+    - nearly all readings equal those of an earlier day of the same sensor
+    - all readings equal those of an earlier day of another sensor
+    - all readings equal those of another sensor on the same day. Real traffic does not
+      do this even at sensors a few metres apart, so every sensor involved is listed.
     """
     days, arranged = arrange_by_day(values, local_index)
     known = np.isfinite(arranged)
     counts = known.sum(axis=1)
     copies: dict[tuple[int, int], tuple[int, int, float]] = {}
+    partial: dict[tuple[int, int], tuple[int, int, float]] = {}
     for day in range(1, len(days)):
         equal = (arranged[:day] == arranged[day]).sum(axis=1)
         # Both days must be nearly complete, so that a gap cannot create a match.
@@ -126,33 +129,41 @@ def find_copied_days(
             compared >= COPY_MIN_READINGS, equal / np.maximum(compared, 1), 0
         )
         sources = share.argmax(axis=0)
-        for sensor in np.flatnonzero(share.max(axis=0) >= COPY_SHARE):
+        for sensor in np.flatnonzero(share.max(axis=0) >= PARTIAL_COPY_SHARE):
             source = int(sources[sensor])
-            copies[day, int(sensor)] = (source, int(sensor), share[source, sensor])
+            match = float(share[source, sensor])
+            group = copies if match >= COPY_SHARE else partial
+            group[day, int(sensor)] = (source, int(sensor), match)
 
-    shared_same_day = 0
     for members in group_varying_days(arranged).values():
         first_day, first_sensor = members[0]
         for day, sensor in members:
             if (day, sensor) in copies:
                 continue
+            others = [other for other in members if other[0] == day and other[1] != sensor]
             if day > first_day:
                 copies[day, sensor] = (first_day, first_sensor, 1.0)
-            elif sum(other == day for other, _ in members) > 1:
-                shared_same_day += 1
+            elif others:
+                copies[day, sensor] = (*others[0], 1.0)
 
-    rows = [
-        (
-            sensor_ids[sensor],
-            days[day],
-            sensor_ids[source_sensor],
-            days[source],
-            round(100 * float(share), 2),
-            len(np.unique(arranged[day, known[day, :, sensor], sensor])),
-        )
-        for (day, sensor), (source, source_sensor, share) in sorted(copies.items())
-    ]
-    return pd.DataFrame(rows, columns=COPY_COLUMNS), shared_same_day
+    def build_table(group: dict[tuple[int, int], tuple[int, int, float]]) -> pd.DataFrame:
+        rows = [
+            (
+                sensor_ids[sensor],
+                days[day],
+                sensor_ids[source_sensor],
+                days[source],
+                round(100 * share, 2),
+                len(np.unique(arranged[day, known[day, :, sensor], sensor])),
+            )
+            for (day, sensor), (source, source_sensor, share) in sorted(group.items())
+        ]
+        return pd.DataFrame(rows, columns=COPY_COLUMNS)
+
+    partial_copies = build_table(partial)
+    # A partial copy of its own sensor can be an exact copy of another one.
+    partial_copies["flagged"] = [key in copies for key in sorted(partial)]
+    return build_table(copies), partial_copies
 
 
 def mark_copied_days(

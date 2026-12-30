@@ -50,6 +50,7 @@ class CleanData:
     usable_target: np.ndarray
     usable_window: np.ndarray
     copied_days: pd.DataFrame
+    partial_copies: pd.DataFrame
 
 
 def classify(values: np.ndarray, hours: np.ndarray, rules: Rules) -> np.ndarray:
@@ -96,7 +97,7 @@ def clean(speeds: pd.DataFrame, rules: Rules) -> CleanData:
     )
     source = ordered.reindex(index).to_numpy()
     local = index.tz_convert(TIMEZONE).tz_localize(None)
-    copied_days, _ = detection.find_copied_days(source, local, sensor_ids)
+    copied_days, partial_copies = detection.find_copied_days(source, local, sensor_ids)
     duplicated = detection.mark_copied_days(copied_days, local, sensor_ids)
     issue = classify(source, get_local_hours(index), rules)
     accepted = np.where(issue == Issue.none, source, np.nan)
@@ -119,6 +120,7 @@ def clean(speeds: pd.DataFrame, rules: Rules) -> CleanData:
             targets, duplicated, list(get_split_bounds(len(index)).values()), rules
         ),
         copied_days=copied_days,
+        partial_copies=partial_copies,
     )
 
 

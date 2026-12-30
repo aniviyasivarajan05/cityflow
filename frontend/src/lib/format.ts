@@ -2,6 +2,15 @@ export function formatNumber(value: number): string {
   return value.toLocaleString("en", { maximumFractionDigits: 1 });
 }
 
+/** Always shows one decimal, so the numbers of a column line up. */
+export const formatDecimal = (value: number) =>
+  value.toLocaleString("en", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+/** Turns a share such as 0.0687 into "6.9%". */
+export const formatPercent = (share: number) => `${formatNumber(share * 100)}%`;
+
+export const formatHour = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
+
 /* An undefined time zone means the visitor's own. */
 function format(
   time: Date | string,

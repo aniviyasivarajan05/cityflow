@@ -11,13 +11,19 @@ from app.api.v1.router import router as v1_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
+from app.database.postgres import create_pool
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    timeout = app.state.settings.open_meteo_timeout_seconds
-    async with httpx2.AsyncClient(timeout=timeout) as client:
+    settings = app.state.settings
+    timeout = settings.open_meteo_timeout_seconds
+    async with (
+        httpx2.AsyncClient(timeout=timeout) as client,
+        create_pool(settings) as pool,
+    ):
         app.state.http_client = client
+        app.state.database = pool
         yield
 
 

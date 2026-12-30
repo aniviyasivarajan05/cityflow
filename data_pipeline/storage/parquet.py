@@ -1,12 +1,12 @@
 import json
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
 import pyarrow as pa
-import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from data_pipeline.cleaning import CleanData, Issue, Quality
@@ -14,6 +14,9 @@ from data_pipeline.config import Paths
 from data_pipeline.dataset import KMH_PER_MPH
 from data_pipeline.errors import PipelineError
 from data_pipeline.sources import RawData
+
+if TYPE_CHECKING:
+    from data_pipeline.analysis import Analysis
 
 SENSOR_NAMES = {
     "sensor_id": "sensor_id",
@@ -114,12 +117,18 @@ def write_dataset(
     data: CleanData,
     splits: dict[str, dict[str, str | int]],
     review: dict[str, Any],
+    shared_days: pd.DataFrame,
     paths: Paths,
 ) -> int:
     paths.processed.mkdir(parents=True, exist_ok=True)
     build_sensors(raw).to_parquet(paths.sensors, index=False)
     build_connections(raw).to_parquet(paths.connections, index=False)
-    data.copied_days.to_csv(paths.copied_days, index=False, lineterminator="\n")
+    for path, table in (
+        (paths.copied_days, data.copied_days),
+        (paths.partial_copies, data.partial_copies),
+        (paths.shared_days, shared_days),
+    ):
+        table.to_csv(path, index=False, lineterminator="\n")
     for path, content in ((paths.splits, splits), (paths.cleaning, review)):
         path.write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")
     return write_readings(data, paths.readings)
@@ -132,52 +141,86 @@ def list_partitions(paths: Paths) -> list[Path]:
     return files
 
 
-def aggregate_hours(file: Path) -> pa.Table:
-    """Summarise a partition by sensor and hour, given in UTC without a zone.
+@dataclass(frozen=True)
+class Readings:
+    """The cleaned readings with one row per time and one column per sensor."""
 
-    Missing readings only count as missing and do not affect the speeds.
-    """
-    # Reading the file itself avoids the partition column that pandas would infer.
-    with pq.ParquetFile(file) as parquet:
-        table = parquet.read(
-            columns=["sensor_id", "time_utc", "speed_mph", "quality", "duplicated"]
+    index: pd.DatetimeIndex
+    sensor_ids: list[str]
+    speed: np.ndarray
+    usable_target: np.ndarray
+    duplicated: np.ndarray
+    quality: dict[str, np.ndarray]
+
+
+def decode(column: pa.ChunkedArray) -> tuple[np.ndarray, list[str]]:
+    """Return the codes and names of a text column, which is far smaller than its text."""
+    encoded = column.unify_dictionaries().combine_chunks()
+    return encoded.indices.to_numpy(), encoded.dictionary.to_pylist()
+
+
+def read_readings(paths: Paths) -> Readings:
+    """Read the columns needed for the analysis. Rows are ordered by sensor and time."""
+    columns = ["sensor_id", "time_utc", "speed_mph", "quality", "usable_target", "duplicated"]
+    times: list[np.ndarray] = []
+    parts: dict[str, list[np.ndarray]] = {name: [] for name in columns[2:]}
+    sensor_ids: list[str] = []
+    for file in list_partitions(paths):
+        # Reading the file itself avoids the partition column that pandas would infer.
+        with pq.ParquetFile(file) as parquet:
+            table = parquet.read(columns=columns)
+        codes, names = decode(table["sensor_id"])
+        count = int((codes == codes[0]).sum())
+        order = codes[::count]
+        ids = [names[code] for code in order]
+        time = table["time_utc"].to_numpy()
+        in_order = (
+            len(codes) == count * len(ids)
+            and (codes == np.repeat(order, count)).all()
+            and (time == np.tile(time[:count], len(ids))).all()
         )
-    quality = table["quality"].cast(pa.string())
-    # PyArrow rounds and prints times with a zone very slowly, so UTC is left implicit.
-    time = table["time_utc"].cast(pa.timestamp("us"))
-    columns = {
-        "sensor_id": table["sensor_id"].cast(pa.string()),
-        "hour_start": pc.floor_temporal(time, unit="hour"),
-        "speed_mph": table["speed_mph"],
-        "duplicated": table["duplicated"].cast(pa.int16()),
-    }
-    for name in Quality:
-        columns[name.name] = pc.equal(quality, name.name).cast(pa.int16())
-    hours = (
-        pa.table(columns)
-        .group_by(["sensor_id", "hour_start"])
-        .aggregate(
-            [
-                ("speed_mph", "mean"),
-                ("speed_mph", "min"),
-                ("speed_mph", "max"),
-                *((name.name, "sum") for name in Quality),
-                ("duplicated", "sum"),
-            ]
-        )
+        if not in_order or (sensor_ids and ids != sensor_ids):
+            raise PipelineError(f"{file} is not ordered by sensor and time")
+        sensor_ids = ids
+        times.append(time[:count])
+        qualities, names = decode(table["quality"])
+        # Quality is a number, so its names are looked up once and not per reading.
+        numbers = np.array([Quality[name] for name in names])[qualities]
+        for name, blocks in parts.items():
+            values = numbers if name == "quality" else table[name].to_numpy()
+            blocks.append(values.reshape(len(ids), count).T)
+    quality = np.concatenate(parts["quality"])
+    return Readings(
+        index=pd.DatetimeIndex(np.concatenate(times), tz="UTC"),
+        sensor_ids=sensor_ids,
+        speed=np.concatenate(parts["speed_mph"]).astype(np.float64),
+        usable_target=np.concatenate(parts["usable_target"]).astype(bool),
+        duplicated=np.concatenate(parts["duplicated"]).astype(bool),
+        quality={name.name: quality == name for name in Quality},
     )
-    mean = hours["speed_mph_mean"]
-    return pa.table(
-        {
-            "sensor_id": hours["sensor_id"],
-            "hour_start": hours["hour_start"],
-            "mean_speed_mph": pc.round(mean, 2),
-            "mean_speed_kmh": pc.round(pc.multiply(mean, KMH_PER_MPH), 2),
-            "min_speed_mph": hours["speed_mph_min"],
-            "max_speed_mph": hours["speed_mph_max"],
-            "observed_readings": hours["observed_sum"],
-            "filled_readings": hours["filled_sum"],
-            "missing_readings": hours["missing_sum"],
-            "duplicated_readings": hours["duplicated_sum"],
-        }
+
+
+def write_analysis(analysis: "Analysis", paths: Paths) -> None:
+    paths.analysis.mkdir(parents=True, exist_ok=True)
+    results = pd.DataFrame(
+        [(name, json.dumps(value)) for name, value in analysis.results.items()],
+        columns=["name", "value"],
+    )
+    for name, table in {
+        "sensors": analysis.sensors,
+        "hourly_speeds": analysis.hourly,
+        "daily_sensor_speeds": analysis.daily.assign(
+            local_date=analysis.daily["local_date"].dt.date
+        ),
+        "network_hours": analysis.network_hours.assign(
+            local_date=analysis.network_hours["local_date"].dt.date
+        ),
+        "daily_speed_bins": analysis.speed_bins.assign(
+            local_date=analysis.speed_bins["local_date"].dt.date
+        ),
+        "analysis_results": results,
+    }.items():
+        table.to_parquet(paths.analysis / f"{name}.parquet", index=False)
+    paths.analysis_results.write_text(
+        json.dumps(analysis.results, indent=2) + "\n", encoding="utf-8"
     )

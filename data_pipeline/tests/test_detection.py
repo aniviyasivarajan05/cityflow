@@ -2,25 +2,28 @@ from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from data_pipeline.config import Rules
 from data_pipeline.detection import find_copied_days, mark_copied_days
 from data_pipeline.flat_review import review_flat_readings
+from data_pipeline.shared_days import compare_shared_days, summarise_shared_days
+from data_pipeline.sources import RawData
 
 MakeSpeeds = Callable[[str, int], pd.DataFrame]
 DAY = 288
 
 
-def find(speeds: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+def find(speeds: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     return find_copied_days(
         speeds.to_numpy(), pd.DatetimeIndex(speeds.index), list(speeds.columns)
     )
 
 
 def test_ordinary_days_are_not_copies(make_speeds: MakeSpeeds) -> None:
-    copies, shared = find(make_speeds("2017-01-02", 3 * DAY))
+    copies, partial = find(make_speeds("2017-01-02", 3 * DAY))
 
-    assert (len(copies), shared) == (0, 0)
+    assert (len(copies), len(partial)) == (0, 0)
 
 
 def test_later_copy_refers_to_the_earliest_source(make_speeds: MakeSpeeds) -> None:
@@ -47,10 +50,12 @@ def test_nearly_equal_day_is_a_copy(make_speeds: MakeSpeeds) -> None:
     speeds.iloc[DAY + 5, 0] = 0
     speeds.iloc[DAY : DAY + 60, 1] += 1
 
-    copies, _ = find(speeds)
+    copies, partial = find(speeds)
 
     assert list(copies["sensor_id"]) == ["1001"]
     assert list(copies["match_percent"]) == [99.65]
+    assert list(partial["sensor_id"]) == ["1002"]
+    assert list(partial["match_percent"]) == [79.17]
 
 
 def test_copy_is_found_when_clocks_go_forward(make_speeds: MakeSpeeds) -> None:
@@ -75,14 +80,22 @@ def test_incomplete_day_is_not_a_copy(make_speeds: MakeSpeeds) -> None:
 def test_copies_of_another_sensor(make_speeds: MakeSpeeds) -> None:
     speeds = make_speeds("2017-01-02", 2 * DAY)
     speeds.iloc[DAY:, 1] = speeds.iloc[:DAY, 0].to_numpy()
-    speeds.iloc[:DAY, 2] = speeds.iloc[:DAY, 0].to_numpy()
 
-    copies, shared = find(speeds)
+    copies, _ = find(speeds)
 
     assert list(copies["sensor_id"]) == ["1002"]
     assert list(copies["source_sensor_id"]) == ["1001"]
-    # Two sensors with the same first day: neither is a later copy.
-    assert shared == 2
+
+
+def test_sensors_with_the_same_day_are_all_copies(make_speeds: MakeSpeeds) -> None:
+    speeds = make_speeds("2017-01-02", 2 * DAY)
+    speeds.iloc[:DAY, 2] = speeds.iloc[:DAY, 0].to_numpy()
+
+    copies, _ = find(speeds)
+
+    assert list(copies["sensor_id"]) == ["1001", "1003"]
+    assert list(copies["source_sensor_id"]) == ["1003", "1001"]
+    assert set(copies["copied_day"].dt.day) == set(copies["source_day"].dt.day) == {2}
 
 
 def test_sensors_stuck_at_the_same_speed_are_not_copies(
@@ -92,9 +105,30 @@ def test_sensors_stuck_at_the_same_speed_are_not_copies(
     speeds.iloc[:DAY, 0] = 65
     speeds.iloc[DAY:, 1] = 65
 
-    copies, shared = find(speeds)
+    copies, partial = find(speeds)
 
-    assert (len(copies), shared) == (0, 0)
+    assert (len(copies), len(partial)) == (0, 0)
+
+
+def test_shared_days_are_compared_with_other_days(
+    make_speeds: MakeSpeeds, make_raw: Callable[[pd.DataFrame], RawData]
+) -> None:
+    speeds = make_speeds("2017-01-02", 40 * DAY)
+    speeds.iloc[:DAY, 1] = speeds.iloc[:DAY, 0].to_numpy()
+    raw = make_raw(speeds)
+    copies, _ = find(speeds)
+
+    pairs = compare_shared_days(raw, copies)
+
+    assert len(pairs) == 1
+    pair = pairs.iloc[0]
+    assert (pair["sensor_id"], pair["other_sensor_id"]) == ("1001", "1002")
+    assert pair["relation"] == "connected, same road"
+    # 0.1 degrees of latitude and longitude at 37.25 degrees north
+    assert pair["distance_km"] == pytest.approx(14.22, abs=0.02)
+    assert (pair["days"], pair["other_days"]) == (1, 39)
+    assert pair["usual_match_percent"] == 0
+    assert summarise_shared_days(pairs, copies)["sensor_days"] == 2
 
 
 def test_flat_review_separates_night_and_day(make_speeds: MakeSpeeds) -> None:

@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 
 from data_pipeline import reporting
+from data_pipeline.analysis import analyse
 from data_pipeline.cleaning import clean, get_local_hours, split
 from data_pipeline.config import Paths, read_rules
 from data_pipeline.dataset import FILES
@@ -12,7 +13,8 @@ from data_pipeline.download import download
 from data_pipeline.errors import PipelineError
 from data_pipeline.flat_review import review_flat_readings
 from data_pipeline.sources import read_raw
-from data_pipeline.storage.parquet import write_dataset
+from data_pipeline.shared_days import compare_shared_days, summarise_shared_days
+from data_pipeline.storage.parquet import read_readings, write_analysis, write_dataset
 from data_pipeline.storage.postgres import load
 from data_pipeline.validation import validate, write_findings
 
@@ -37,14 +39,22 @@ def run_clean(paths: Paths) -> None:
     # Cleaning relies on these conditions, so it never starts from unusable data.
     validate(raw, rules)
     data = clean(raw.speeds, rules)
+    shared_days = compare_shared_days(raw, data.copied_days)
     review = {
         "rules": asdict(rules),
         "flat_readings": review_flat_readings(
             data.source, get_local_hours(data.index), raw.connection_weights, rules
         ),
+        "shared_days": summarise_shared_days(shared_days, data.copied_days),
     }
-    rows = write_dataset(raw, data, split(data.index), review, paths)
+    rows = write_dataset(raw, data, split(data.index), review, shared_days, paths)
     logger.info("%d readings written to %s", rows, paths.readings)
+
+
+def run_analyse(paths: Paths) -> None:
+    analysis = analyse(read_readings(paths), read_rules())
+    write_analysis(analysis, paths)
+    logger.info("%(analysed)d of %(total)d readings analysed", analysis.results["readings"])
 
 
 def run_load(paths: Paths) -> None:
@@ -62,7 +72,8 @@ STAGES: dict[str, tuple[Callable[[Paths], None], str]] = {
     "download": (run_download, "download the source files and verify their checksums"),
     "validate": (run_validate, "check the source files"),
     "clean": (run_clean, "write the cleaned readings as Parquet"),
-    "load": (run_load, "load sensors and hourly speeds into PostgreSQL"),
+    "analyse": (run_analyse, "calculate free-flow speeds, congestion and patterns"),
+    "load": (run_load, "load sensors and analysis results into PostgreSQL"),
     "report": (run_report, "write the data quality report"),
 }
 

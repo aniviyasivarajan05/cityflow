@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     open_meteo_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
     live_data_cache_seconds: int = Field(default=900, ge=1)
 
+    analytics_cache_seconds: int = Field(default=3600, ge=1)
+    analytics_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+
     @field_validator("city_timezone")
     @classmethod
     def check_timezone(cls, value: str) -> str:

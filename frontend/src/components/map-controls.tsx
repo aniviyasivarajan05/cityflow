@@ -32,10 +32,11 @@ function ControlButton({ icon: Icon, label, onClick }: ControlButtonProps) {
 interface MapControlsProps {
   map: MapLibreMap;
   frame: RefObject<HTMLDivElement | null>;
+  resetLabel: string;
   onReset: () => void;
 }
 
-export function MapControls({ map, frame, onReset }: MapControlsProps) {
+export function MapControls({ map, frame, resetLabel, onReset }: MapControlsProps) {
   const [fullscreen, setFullscreen] = useState(false);
 
   useEffect(() => {
@@ -66,7 +67,7 @@ export function MapControls({ map, frame, onReset }: MapControlsProps) {
     >
       <ControlButton icon={Plus} label="Zoom in" onClick={() => map.zoomIn()} />
       <ControlButton icon={Minus} label="Zoom out" onClick={() => map.zoomOut()} />
-      <ControlButton icon={LocateFixed} label="Reset to city" onClick={onReset} />
+      <ControlButton icon={LocateFixed} label={resetLabel} onClick={onReset} />
       {document.fullscreenEnabled && (
         <ControlButton
           icon={fullscreen ? Minimize : Maximize}

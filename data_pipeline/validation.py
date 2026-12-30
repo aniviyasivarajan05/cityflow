@@ -244,26 +244,39 @@ def check_values(raw: RawData, rules: Rules) -> Iterator[Finding]:
         "they are kept",
     )
 
-    copies, shared = detection.find_copied_days(values, local, list(ids))
+    copies, partial = detection.find_copied_days(values, local, list(ids))
     per_sensor = copies["sensor_id"].value_counts() / local.normalize().nunique()
     mostly_copied = sorted(per_sensor.index[per_sensor > 0.9])
     yield Finding(
         "copied days",
         "warning" if len(copies) else "ok",
-        f"{len(copies):,} sensor-days copy an earlier day; {len(mostly_copied)} sensors "
-        "consist of little else",
+        f"{len(copies):,} sensor-days copy another day or sensor; "
+        f"{len(mostly_copied)} sensors consist of little else",
         {
             "sensor_days": len(copies),
             "sensors": len(per_sensor),
             "mostly_copied_sensors": mostly_copied,
         },
     )
+    shared = copies[copies["copied_day"] == copies["source_day"]]
     yield Finding(
         "shared days",
-        "warning" if shared else "ok",
-        f"{shared:,} sensor-days equal another sensor on the same day; they are not "
-        "flagged, as neither is a later copy",
-        {"sensor_days": shared},
+        "warning" if len(shared) else "ok",
+        f"{len(shared):,} of these sensor-days equal another sensor on the same day",
+        {"sensor_days": len(shared), "sensors": int(shared["sensor_id"].nunique())},
+    )
+    yield Finding(
+        "partial copies",
+        "warning" if len(partial) else "ok",
+        f"{len(partial)} sensor-days match an earlier day in "
+        f"{detection.PARTIAL_COPY_SHARE:.0%} to {detection.COPY_SHARE:.0%} of their "
+        f"readings; {int(partial['flagged'].sum())} of them are flagged, because they "
+        "copy another sensor exactly",
+        {
+            "sensor_days": len(partial),
+            "flagged": int(partial["flagged"].sum()),
+            "sensors": sorted(set(partial["sensor_id"])),
+        },
     )
     frozen = detection.find_network_repeats(values)
     yield Finding(

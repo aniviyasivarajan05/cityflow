@@ -5,7 +5,8 @@ import { formatNumber } from "@/lib/format";
 interface MeasurementProps {
   icon: LucideIcon;
   label: string;
-  value: number | null;
+  /** Numbers are formatted, text is shown as it is. */
+  value: number | string | null;
   unit?: string;
   className?: string;
   children?: ReactNode;
@@ -31,7 +32,9 @@ export function Measurement({
           <span className="text-ink-muted">Not available</span>
         ) : (
           <span className="whitespace-nowrap">
-            <span className="text-2xl font-semibold">{formatNumber(value)}</span>
+            <span className="text-2xl font-semibold">
+              {typeof value === "number" ? formatNumber(value) : value}
+            </span>
             {unit && <span className="text-ink-muted"> {unit}</span>}
           </span>
         )}

@@ -67,7 +67,7 @@ export interface Hourly<T> extends LiveData {
 }
 
 /** Rejects unless the response has an accepted status and contains `field`. */
-async function get<T extends object>(
+export async function get<T extends object>(
   path: string,
   field: keyof T & string,
   acceptedErrorStatus?: number,

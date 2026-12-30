@@ -20,6 +20,18 @@
   --color-data-pm2-5: #c4387f;
   --color-data-pm10: #0284c7;
   --color-map-marker: #2563eb;
+  --color-data-weekday: #7252d8;
+  --color-data-weekend: #c4387f;
+  --color-data-speed: #2563eb;
+
+  /* One hue from free-flowing to congested. Step 0 is for heatmap cells only, as it is
+     too light for marks on a map. */
+  --color-scale-0: #e4eefb;
+  --color-scale-1: #84b9f3;
+  --color-scale-2: #519ced;
+  --color-scale-3: #2370cd;
+  --color-scale-4: #0f4a96;
+  --color-scale-5: #0b2a57;
 
   /* Status only, always shown with a text label. */
   --color-success: #15803d;
@@ -28,6 +40,11 @@
 }
 
 @layer base {
+  /* The colours above have no dark variants, so browsers must not apply their own. */
+  :root {
+    color-scheme: only light;
+  }
+
   body {
     font-variant-numeric: tabular-nums;
   }

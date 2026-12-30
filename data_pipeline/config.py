@@ -35,6 +35,9 @@ class RuleSettings(BaseSettings):
     night_end_hour: int = Field(7, ge=0, le=23)
     input_readings: int = Field(12, ge=1)
     horizon_readings: int = Field(12, ge=1)
+    congestion_ratio: float = Field(0.7, gt=0, lt=1)
+    free_flow_percentile: float = Field(85, ge=50, le=100)
+    free_flow_min_nights: int = Field(12, ge=1)
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,9 @@ class Rules:
     night_end_hour: int = 7
     input_readings: int = 12
     horizon_readings: int = 12
+    congestion_ratio: float = 0.7
+    free_flow_percentile: float = 85
+    free_flow_min_nights: int = 12
 
     @property
     def flat_limit_readings(self) -> int:
@@ -100,6 +106,22 @@ class Paths:
     @property
     def copied_days(self) -> Path:
         return self.processed / "copied-days.csv"
+
+    @property
+    def partial_copies(self) -> Path:
+        return self.processed / "partial-copies.csv"
+
+    @property
+    def shared_days(self) -> Path:
+        return self.processed / "shared-days.csv"
+
+    @property
+    def analysis(self) -> Path:
+        return self.processed / "analysis"
+
+    @property
+    def analysis_results(self) -> Path:
+        return self.analysis / "results.json"
 
     @property
     def validation(self) -> Path:

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -8,7 +9,7 @@ import pyarrow.parquet as pq
 from data_pipeline import dataset
 from data_pipeline.cleaning import FILL_LIMIT, Issue, Quality
 from data_pipeline.config import Paths
-from data_pipeline.detection import COPY_SHARE, MAX_SPEED_MPH
+from data_pipeline.detection import COPY_SHARE, MAX_SPEED_MPH, PARTIAL_COPY_SHARE
 from data_pipeline.errors import PipelineError
 from data_pipeline.storage.parquet import list_partitions
 
@@ -157,19 +158,25 @@ def summarise_usability(rows: pd.DataFrame, rules: dict[str, Any]) -> dict[str, 
     }
 
 
+def read_copies(path: Path) -> pd.DataFrame:
+    return pd.read_csv(
+        path,
+        dtype={"sensor_id": str, "source_sensor_id": str},
+        parse_dates=["copied_day", "source_day"],
+    )
+
+
 def build_report(paths: Paths) -> dict[str, Any]:
     try:
         findings = json.loads(paths.validation.read_text(encoding="utf-8"))
         splits = json.loads(paths.splits.read_text(encoding="utf-8"))
         cleaning = json.loads(paths.cleaning.read_text(encoding="utf-8"))
-        copies = pd.read_csv(
-            paths.copied_days,
-            dtype={"sensor_id": str, "source_sensor_id": str},
-            parse_dates=["copied_day", "source_day"],
-        )
+        copies = read_copies(paths.copied_days)
+        partial = read_copies(paths.partial_copies)
+        analysis = json.loads(paths.analysis_results.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
         raise PipelineError(
-            "Results are missing. Run the validate and clean commands first."
+            "Results are missing. Run the validate, clean and analyse commands first."
         ) from exc
 
     readings = read_readings(paths)
@@ -212,6 +219,18 @@ def build_report(paths: Paths) -> dict[str, Any]:
         "rules": cleaning["rules"],
         "flat_readings": cleaning["flat_readings"],
         "copied_days": summarise_copies(copies, splits),
+        "shared_days": cleaning["shared_days"],
+        "partial_copies": [
+            {
+                "sensor_id": row.sensor_id,
+                "day": str(row.copied_day.date()),
+                "source_day": str(row.source_day.date()),
+                "match_percent": row.match_percent,
+                "flagged": bool(row.flagged),
+            }
+            for row in partial.itertuples()
+        ],
+        "analysis": analysis,
         "duplicated_readings": int(readings["duplicated"].sum()),
         "sensors_with_missing_readings": len(worst),
         "sensors_with_most_missing": [
@@ -322,6 +341,178 @@ Unchanged periods longer than {rules["flat_limit_hours"]:g} h:
 continue into the day, so some of them may already be faulty."""
 
 
+def format_shared_days(report: dict[str, Any]) -> str:
+    shared = report["shared_days"]
+    if not shared["sensor_days"]:
+        return ""
+
+    def show(value: float | None, unit: str) -> str:
+        return "-" if value is None else f"{value}{unit}"
+
+    relations = format_table(
+        [
+            "Sensors",
+            "Pairs",
+            "Nearest",
+            "Median distance",
+            "Farthest",
+            "Equal readings on other days",
+            "Highest",
+        ],
+        [
+            [
+                row["relation"].capitalize(),
+                row["pairs"],
+                show(row["nearest_km"], " km"),
+                show(row["median_km"], " km"),
+                show(row["farthest_km"], " km"),
+                show(row["usual_match_percent"], "%"),
+                show(row["highest_usual_match_percent"], "%"),
+            ]
+            for row in shared["relations"]
+        ],
+    )
+    return f"""### Different sensors with the same day
+
+{shared["sensor_days"]} of the copies are days on which {shared["sensors"]} sensors report
+exactly the same readings as another sensor at the same time, from {shared["days"][0]} to
+{shared["days"][-1]}. They form {shared["pairs"]} pairs:
+
+{relations}
+
+On other days the same pairs rarely agree, even where sensors are next to each other. An
+identical day is therefore not plausible as traffic, and every sensor of a pair is flagged.
+{shared["pairs_without_comparison"]} pairs have too few other days to compare.
+`shared-days.csv` lists the pairs."""
+
+
+def format_partial_copies(report: dict[str, Any]) -> str:
+    partial = report["partial_copies"]
+    if not partial:
+        return ""
+    table = format_table(
+        ["Sensor", "Day", "Matches", "Match", "Flagged"],
+        [
+            [
+                row["sensor_id"],
+                row["day"],
+                row["source_day"],
+                f"{row['match_percent']}%",
+                "Yes" if row["flagged"] else "No",
+            ]
+            for row in partial
+        ],
+    )
+    return f"""### Partial copies
+
+Warning: {len(partial)} sensor-days match an earlier day in {PARTIAL_COPY_SHARE:.0%} to
+{COPY_SHARE:.0%} of their readings. They stay in the analysis unless they are flagged for
+copying another sensor exactly.
+
+{table}"""
+
+
+def format_analysis(report: dict[str, Any]) -> str:
+    analysis = report["analysis"]
+    if not analysis:
+        return ""
+    method, readings = analysis["method"], analysis["readings"]
+
+    def show(share: float | None) -> str:
+        return "-" if share is None else f"{100 * share:.2f}%"
+
+    thresholds = format_table(
+        ["Threshold", "All readings", "Low-traffic hours", "Weekday peaks"],
+        [
+            [
+                f"{100 * row['ratio']:.0f}%",
+                show(row["all"]),
+                show(row["low_traffic_hours"]),
+                show(row["weekday_peaks"]),
+            ]
+            for row in analysis["ratios"]["thresholds"]
+        ],
+    )
+    distribution = format_table(
+        ["Speed ratio", "Weekday peak readings"],
+        [
+            [
+                f"{100 * row['from_ratio']:.0f}% to {100 * row['from_ratio'] + 5:.0f}%",
+                show(row["share"]),
+            ]
+            for row in analysis["ratios"]["weekday_peak_distribution"]
+        ],
+    )
+    sections = [
+        f"""## Traffic patterns
+
+{readings["analysed"]:,} of {readings["total"]:,} readings are analysed. Filled, missing and
+duplicated readings are left out, and so are {readings["sensors_without_free_flow"]} sensors
+with fewer than {method["free_flow_min_nights"]} usable nights.
+
+Traffic counts as congested below {100 * method["congestion_ratio"]:.0f}% of the free-flow
+speed. Share of congested readings for other thresholds:
+
+{thresholds}
+
+Weekday peaks are 07:00 to 10:00 and 15:00 to 19:00:
+
+{distribution}"""
+    ]
+    if groups := analysis["weekday_weekend"]:
+        speed, rate = groups["speed_kmh"], groups["congestion_rate"]
+        sections.append(
+            format_table(
+                ["", "Weekdays", "Weekends", "Difference", "95% confidence interval"],
+                [
+                    [
+                        "Average speed (km/h)",
+                        *(f"{speed[k]:.1f}" for k in ("weekday", "weekend", "difference")),
+                        f"{speed['interval'][0]:.1f} to {speed['interval'][1]:.1f}",
+                    ],
+                    [
+                        "Congestion rate (% and points)",
+                        *(
+                            f"{100 * rate[k]:.1f}"
+                            for k in ("weekday", "weekend", "difference")
+                        ),
+                        f"{100 * rate['interval'][0]:.1f} to "
+                        f"{100 * rate['interval'][1]:.1f}",
+                    ],
+                ],
+            )
+        )
+    if trend := analysis["trend"]:
+        low, high = trend["interval"]
+        sections.append(
+            f"Trend: {trend['change_per_30_days']:.2f} km/h per 30 days, 95% confidence "
+            f"interval {low:.2f} to {high:.2f}."
+        )
+    if seasonality := analysis["seasonality"]:
+        sections.append(
+            f"Strength of the daily pattern: {seasonality['daily_strength']:.2f}. Strength "
+            f"of the weekly pattern: {seasonality['weekly_strength']:.2f}. 1 is perfectly "
+            "regular."
+        )
+    if analysis["autocorrelation"]:
+        sections.append(
+            format_table(
+                ["Lag", "Autocorrelation, network", "Median sensor"],
+                [
+                    [
+                        f"{row['lag_hours']} h",
+                        *(
+                            "-" if row[k] is None else f"{row[k]:.2f}"
+                            for k in ("network", "median_sensor")
+                        ),
+                    ]
+                    for row in analysis["autocorrelation"]
+                ],
+            )
+        )
+    return "\n\n".join(sections)
+
+
 def format_usability(report: dict[str, Any]) -> str:
     rules = report["rules"]
     table = format_table(
@@ -383,10 +574,10 @@ def format_copies(report: dict[str, Any]) -> tuple[str, str]:
     )
     summary = f"""## Copied days
 
-{copies["sensor_days"]:,} sensor-days on {copies["days"]} different days copy an earlier
-day, at {copies["sensors"]} sensors. {copies["exact_matches"]:,} match exactly. The others
+{copies["sensor_days"]:,} sensor-days on {copies["days"]} different days copy another
+day or sensor, at {copies["sensors"]} sensors. {copies["exact_matches"]:,} match exactly. The others
 match in at least {copies["lowest_match_percent"]}% of their readings; the limit is
-{COPY_SHARE:.0%}. {copies["from_another_sensor"]} copy a day of a different sensor. Copies
+{COPY_SHARE:.0%}. {copies["from_another_sensor"]} copy a different sensor. Copies
 keep their speeds and are marked `duplicated`.
 
 {by_split}
@@ -450,6 +641,8 @@ def format_markdown(report: dict[str, Any]) -> str:
     )
     copies, copied_pairs = format_copies(report)
     limit = report["rules"]["flat_limit_hours"]
+    details = [copies, format_shared_days(report), format_partial_copies(report)]
+    copy_sections = "\n\n".join(section for section in details if section)
     return f"""# {source["title"]} data quality report
 
 {source["label"].capitalize()} freeway speeds from the {source["region"]}.
@@ -476,11 +669,13 @@ affected are:
 
 {worst}
 
-{copies}
+{copy_sections}
 
 {format_flat_readings(report)}
 
 {format_usability(report)}
+
+{format_analysis(report)}
 
 ## Validation
 

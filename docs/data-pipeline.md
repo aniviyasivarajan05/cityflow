@@ -45,7 +45,8 @@ docker compose up -d --wait
 | --- | --- |
 | `download` | Source files in `data/raw/pems-bay/` |
 | `validate` | Findings in `data/processed/pems-bay/validation.json` |
-| `clean` | Cleaned Parquet files, `copied-days.csv`, `splits.json` and `cleaning.json` (rules used and comparison of flat limits) |
+| `clean` | Cleaned Parquet files, `copied-days.csv`, `partial-copies.csv`, `splits.json` and `cleaning.json` (rules used and comparison of flat limits) |
+| `analyse` | Free-flow speeds, congestion and time patterns in `data/processed/pems-bay/analysis/` |
 | `load` | Tables in the `traffic` schema of PostgreSQL |
 | `report` | `quality-report.md` and `quality-report.json` |
 
@@ -59,7 +60,7 @@ Everything below `data/` is ignored by Git.
 
 ### Settings
 
-These optional variables in `.env` adjust the rules. After a change, run `validate`, `clean`, `load` and `report` again.
+These optional variables in `.env` adjust the rules. After a change, run `validate`, `clean`, `analyse`, `load` and `report` again.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -67,6 +68,9 @@ These optional variables in `.env` adjust the rules. After a change, run `valida
 | `PIPELINE_NIGHT_START_HOUR`, `PIPELINE_NIGHT_END_HOUR` | 22, 7 | Local hours between which steady traffic is kept |
 | `PIPELINE_INPUT_READINGS` | 12 | Input readings of a forecast window |
 | `PIPELINE_HORIZON_READINGS` | 12 | Target readings of a forecast window |
+| `PIPELINE_CONGESTION_RATIO` | 0.7 | Share of the free-flow speed below which traffic is congested |
+| `PIPELINE_FREE_FLOW_PERCENTILE` | 85 | Percentile of low-traffic speeds used as free-flow speed |
+| `PIPELINE_FREE_FLOW_MIN_NIGHTS` | 12 | Nights of usable readings a sensor needs for a free-flow speed |
 
 ## Download
 
@@ -131,12 +135,24 @@ No limit alone separates the two: 6 hours still removes some night traffic and m
 
 ### Copied days
 
-A sensor-day is marked `duplicated` if it copies an earlier day. The earlier day stays unmarked, and all speeds keep their values. A copy is one of these:
+A sensor-day is marked `duplicated` if it copies another one. All speeds keep their values. A copy is one of these:
 
 - at least 90% of the readings equal those of an earlier day of the same sensor at the same local time. Most copies match exactly. Others differ in a few readings, such as a zero.
-- all readings equal those of an earlier day of another sensor, and the day has more than 12 different speeds. Stuck sensors at the same speed are not copies.
+- all readings equal those of an earlier day of another sensor, and the day has more than 5 different speeds. Stuck sensors at the same speed are not copies.
+- all readings equal those of another sensor on the same day, again with more than 5 different speeds. Every sensor involved is marked, because it is unknown which one is genuine.
+
+In the first two cases the earlier day stays unmarked.
 
 Days with less than 23 hours of readings are not compared. `copied-days.csv` lists every copy with its source and match, and the quality report lists every pair of days with its period.
+
+**Sensors with the same day.** 181 sensor-days of 68 sensors equal another sensor on the same day, all from 1 to 7 January 2017. They form 335 pairs. The pairs were compared by distance, road connection and behaviour on other days:
+
+- They are 7 m to 20.7 km apart, and only 41 of the 335 pairs are connected by road.
+- On other days the same pairs typically agree in 1% to 2% of their readings, and never in more than 12.5%. For 37 pairs there are too few other days to compare.
+
+Even neighbouring sensors do not normally show equal speeds all day, so none of the matches is plausible as traffic, and all are marked.
+
+**Partial copies.** Thirteen sensor-days match an earlier day of the same sensor in 60% to 90% of their readings. They are listed as a warning in the quality report and in `partial-copies.csv`. Two of them are marked, because they copy another sensor exactly. The other eleven stay in the analysis.
 
 ### Training and scoring
 
@@ -148,6 +164,56 @@ Days with less than 23 hours of readings are not compared. `copied-days.csv` lis
 Models must select their samples with `usable_window`, and `data_pipeline/usability.py` implements the rule for other window lengths. Missing input readings are allowed and must be handled by the model.
 
 The rule applies to each sensor on its own. Copies occur on 174 of 181 days, so leaving out whole days for all sensors would leave almost no data. A model that also reads other sensors must mask their `duplicated` readings.
+
+## Traffic analysis
+
+The `analyse` stage uses observed readings that are not duplicated. Filled, missing and invalid readings are left out, and so are sensors without a free-flow speed. That leaves 16,178,543 of 16,937,700 readings (95.5%) and 319 of 325 sensors. Hours and weekdays follow local time in `America/Los_Angeles`.
+
+### Definitions
+
+| Term | Definition |
+| --- | --- |
+| Free-flow speed | 85th percentile of the speeds of a sensor from 22:00 to 05:00, for sensors with at least 12 nights of usable readings |
+| Speed ratio | Observed speed ÷ free-flow speed of the same sensor |
+| Congested | Speed ratio below 0.70 |
+| Congestion rate | Congested readings ÷ analysed readings |
+| Average speed | Sum of the analysed speeds ÷ number of analysed readings |
+| Coverage | Analysed readings ÷ all expected readings |
+| Speed ratio of a period | Average speed ÷ free-flow speed |
+
+The hours from 22:00 to 05:00 have the lowest congestion of the day. A high percentile represents drivers who are not held up, and unlike the maximum it does not depend on a few extreme readings.
+
+### Congestion threshold
+
+At weekday peaks (07:00 to 10:00 and 15:00 to 19:00) the readings form a large group near free flow and a wide, slower group. The threshold should lie between the two:
+
+| Speed ratio | Weekday peak readings |
+| --- | --- |
+| 0.55 to 0.60 | 2.55% |
+| 0.60 to 0.65 | 2.45% |
+| 0.65 to 0.70 | 2.64% |
+| 0.70 to 0.75 | 2.97% |
+| 0.75 to 0.80 | 3.96% |
+| 0.80 to 0.85 | 6.31% |
+
+Readings are rarest around 0.60 to 0.70 and increase steadily above. 0.70 is the upper end of this gap. It marks 26.2% of weekday peak readings as congested but only 0.17% in low-traffic hours. The gap is shallow, so the exact value is a choice: with 0.60 the overall congestion rate is 5.3%, with 0.70 it is 6.9% and with 0.80 it is 9.5%. The quality report compares all of them.
+
+### Time patterns
+
+| Result | Method |
+| --- | --- |
+| Weekday and weekend difference | Difference of the averages of daily values, so every day weighs the same. It can differ slightly from averages over all readings. The 95% interval comes from 10,000 bootstrap samples that draw whole days, because readings of one day are not independent |
+| Trend | Linear change of the daily average, with a separate level for each weekday. The interval comes from resampling whole weeks |
+| Daily and weekly seasonality | The hourly network average is split into a centred weekly average, a repeating pattern and a remainder. Strength is 1 − variance of the remainder ÷ variance of pattern and remainder, and not below 0 |
+| Autocorrelation | Correlation of hourly averages with those 1, 24 and 168 hours earlier, for the network and as the median over sensors |
+
+| Result | Value | 95% interval |
+| --- | --- | --- |
+| Average speed, weekdays and weekends | 98.7 and 105.2 km/h, difference −6.4 | −6.8 to −6.1 |
+| Congestion rate, weekdays and weekends | 9.2% and 0.9%, difference 8.3 points | 7.9 to 8.6 |
+| Trend per 30 days | 0.02 km/h, no detectable change | −0.17 to 0.22 |
+| Strength of the daily and weekly pattern | 0.89 and 0.81 | |
+| Network autocorrelation at 1, 24 and 168 hours | 0.84, 0.77 and 0.91 | |
 
 ## Storage
 
@@ -163,21 +229,25 @@ The rule applies to each sensor on its own. Copies occur on 174 of 181 days, so 
 | `speed_mph`, `speed_kmh` | Cleaned speed, empty if missing |
 | `quality` | `observed`, `filled` or `missing` |
 | `issue` | Why the source value was not accepted, otherwise `none` |
-| `duplicated` | Whether the reading belongs to a day that copies an earlier one |
+| `duplicated` | Whether the reading belongs to a copied day |
 | `usable_target`, `usable_window` | See [Training and scoring](#training-and-scoring) |
 
-`sensors.parquet` and `connections.parquet` hold the sensors and their connections.
+`sensors.parquet` and `connections.parquet` hold the sensors and their connections. The `analysis/` folder holds the results of the `analyse` stage.
 
 ### PostgreSQL
 
 | Table | Content |
 | --- | --- |
 | `traffic.data_sources` | Source, licence, checksums, time range and `historical` label |
-| `traffic.sensors` | Sensors with PostGIS points (WGS 84) |
+| `traffic.sensors` | Sensors with PostGIS points (WGS 84) and free-flow speed |
 | `traffic.sensor_connections` | Directed connections and their weights |
-| `traffic.hourly_speeds` | Mean, lowest and highest speed per sensor and UTC hour, with the number of observed, filled, missing and duplicated readings |
+| `traffic.hourly_speeds` | Mean, lowest and highest speed per sensor and UTC hour, from the analysed readings, with the number of observed, filled, missing, duplicated, analysed and congested readings |
+| `traffic.daily_sensor_speeds` | Readings, congested readings and sum of speeds per sensor and local day |
+| `traffic.network_hours` | The same for all sensors together, per hour |
+| `traffic.daily_speed_bins` | Analysed readings per local day and 5 km/h speed step |
+| `traffic.analysis_results` | Method and results for the whole period |
 
-An hour without any accepted reading is kept with empty speeds. A load runs in one transaction. It updates rows that differ, adds new ones and removes those that are no longer in the files, so a failed load leaves the previous data in place.
+Sums and counts are stored so that any selection of days can be averaged with every reading weighing the same. An hour without any analysed reading is kept with empty speeds. A load runs in one transaction. It updates rows that differ, adds new ones and removes those that are no longer in the files, so a failed load leaves the previous data in place.
 
 ## Limitations
 
@@ -185,8 +255,12 @@ An hour without any accepted reading is kept with empty speeds. A load runs in o
 - There are no vehicle counts, occupancy values or incidents.
 - The files give no accuracy or confidence values, and the source does not mark values that were estimated before publication.
 - Six sensors consist almost entirely of copied days: 400109, 400804, 400842, 401391, 401908 and 404452. They have no usable windows for validation and testing.
-- Copied days are probably substitutes for lost data, but the source does not say so. The first day of a series is not marked, although it may be a substitute as well. In the first week of January, 174 sensor-days equal another sensor on the same day. They are reported and not marked, because neither is a later copy.
-- Thirteen sensor-days match an earlier day in 60% to 90% of their readings. They are partial copies and are not marked.
+- Copied days are probably substitutes for lost data, but the source does not say so. The first day of a series is not marked unless it equals another sensor, although it may be a substitute as well.
+- Eleven partial copies stay in the analysis.
 - The flat rule can remove genuine daytime readings if the speed stays exactly the same for more than an hour. In the other direction, 8,166 kept night readings belong to unchanged periods that last into the day, so some may be faulty.
 - Connection weights express closeness by road, from 0 to 1. They are not distances, and connections below about 0.1 are absent from the source.
+- Public holidays count as weekdays, which slightly reduces the weekday and weekend difference.
+- Congestion is measured by speed alone. It does not show how many vehicles are delayed, and the average of the sensors is not the average of all drivers.
+- The free-flow speed can exceed the speed limit, because it describes observed speeds.
+- Intervals describe the variation between the days of this period. They do not cover other years or roads.
 - Hourly means weigh each reading equally, because there are no counts to weigh them by.

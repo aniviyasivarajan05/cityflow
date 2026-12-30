@@ -1,11 +1,14 @@
 import io
 import json
-from dataclasses import asdict
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.csv
+import pyarrow.parquet as pq
 from alembic import command
 from alembic.config import Config
 from psycopg import Cursor, sql
@@ -15,7 +18,6 @@ from sqlalchemy.exc import OperationalError
 from data_pipeline import dataset
 from data_pipeline.config import DatabaseSettings, Paths
 from data_pipeline.errors import PipelineError
-from data_pipeline.storage.parquet import aggregate_hours, list_partitions
 
 ALEMBIC_FILE = Path(__file__).resolve().parents[1] / "alembic.ini"
 
@@ -45,21 +47,23 @@ AND NOT EXISTS (SELECT FROM new_sensors n WHERE n.sensor_id = s.external_id)
 SAVE_SENSORS = """
 INSERT INTO traffic.sensors AS s (
     data_source_id, external_id, name, freeway, direction, lane_type, lanes,
-    length_miles, absolute_postmile, location
+    length_miles, absolute_postmile, location, free_flow_kmh
 )
 SELECT %(source)s, sensor_id, name, freeway, direction, lane_type, lanes,
-    length_miles, absolute_postmile, ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)
+    length_miles, absolute_postmile, ST_SetSRID(ST_MakePoint(longitude, latitude), 4326),
+    free_flow_kmh
 FROM new_sensors
 ON CONFLICT (data_source_id, external_id) DO UPDATE SET
     name = excluded.name, freeway = excluded.freeway, direction = excluded.direction,
     lane_type = excluded.lane_type, lanes = excluded.lanes,
     length_miles = excluded.length_miles,
-    absolute_postmile = excluded.absolute_postmile, location = excluded.location
+    absolute_postmile = excluded.absolute_postmile, location = excluded.location,
+    free_flow_kmh = excluded.free_flow_kmh
 WHERE (s.name, s.freeway, s.direction, s.lane_type, s.lanes, s.length_miles,
-    s.absolute_postmile, s.location::bytea)
+    s.absolute_postmile, s.location::bytea, s.free_flow_kmh)
 IS DISTINCT FROM (excluded.name, excluded.freeway, excluded.direction,
     excluded.lane_type, excluded.lanes, excluded.length_miles,
-    excluded.absolute_postmile, excluded.location::bytea)
+    excluded.absolute_postmile, excluded.location::bytea, excluded.free_flow_kmh)
 """
 NEW_CONNECTIONS = """
 CREATE TEMP TABLE keyed_connections ON COMMIT DROP AS
@@ -84,62 +88,23 @@ SELECT from_id, to_id, weight FROM keyed_connections
 ON CONFLICT (from_sensor_id, to_sensor_id) DO UPDATE SET weight = excluded.weight
 WHERE c.weight IS DISTINCT FROM excluded.weight
 """
-NEW_HOURS = """
-CREATE TEMP TABLE keyed_hours ON COMMIT DROP AS
-SELECT s.id, n.hour_start, n.mean_speed_mph, n.mean_speed_kmh, n.min_speed_mph,
-    n.max_speed_mph, n.observed_readings, n.filled_readings, n.missing_readings,
-    n.duplicated_readings
-FROM new_hours n
-JOIN traffic.sensors s ON s.external_id = n.sensor_id AND s.data_source_id = %(source)s
-"""
-DELETE_HOURS = """
-DELETE FROM traffic.hourly_speeds h USING traffic.sensors s
-WHERE s.id = h.sensor_id AND s.data_source_id = %(source)s
-AND NOT EXISTS (
-    SELECT FROM keyed_hours k WHERE k.id = h.sensor_id AND k.hour_start = h.hour_start
-)
-"""
-SAVE_HOURS = """
-INSERT INTO traffic.hourly_speeds AS h (
-    sensor_id, hour_start, mean_speed_mph, mean_speed_kmh, min_speed_mph,
-    max_speed_mph, observed_readings, filled_readings, missing_readings,
-    duplicated_readings
-)
-SELECT * FROM keyed_hours
-ON CONFLICT (sensor_id, hour_start) DO UPDATE SET
-    mean_speed_mph = excluded.mean_speed_mph, mean_speed_kmh = excluded.mean_speed_kmh,
-    min_speed_mph = excluded.min_speed_mph, max_speed_mph = excluded.max_speed_mph,
-    observed_readings = excluded.observed_readings,
-    filled_readings = excluded.filled_readings,
-    missing_readings = excluded.missing_readings,
-    duplicated_readings = excluded.duplicated_readings
-WHERE h IS DISTINCT FROM excluded
-"""
 COUNT_ROWS = """
 SELECT
     (SELECT count(*) FROM traffic.data_sources WHERE id = %(source)s),
     (SELECT count(*) FROM traffic.sensors WHERE data_source_id = %(source)s),
     (SELECT count(*) FROM traffic.sensor_connections c
         JOIN traffic.sensors s ON s.id = c.from_sensor_id
-        WHERE s.data_source_id = %(source)s),
-    (SELECT count(*) FROM traffic.hourly_speeds h
-        JOIN traffic.sensors s ON s.id = h.sensor_id
         WHERE s.data_source_id = %(source)s)
 """
 STAGING_TABLES = """
 CREATE TEMP TABLE new_sensors (
     sensor_id text, name text, freeway integer, direction text, lane_type text,
     lanes smallint, length_miles double precision, absolute_postmile double precision,
-    latitude double precision, longitude double precision
+    latitude double precision, longitude double precision,
+    free_flow_kmh double precision
 ) ON COMMIT DROP;
 CREATE TEMP TABLE new_connections (
     from_sensor_id text, to_sensor_id text, weight double precision
-) ON COMMIT DROP;
-CREATE TEMP TABLE new_hours (
-    sensor_id text, hour_start timestamptz, mean_speed_mph double precision,
-    mean_speed_kmh double precision, min_speed_mph double precision,
-    max_speed_mph double precision, observed_readings smallint,
-    filled_readings smallint, missing_readings smallint, duplicated_readings smallint
 ) ON COMMIT DROP;
 """
 
@@ -196,26 +161,104 @@ def save_source(cursor: Cursor, first: str, last: str) -> int:
     return row[0]
 
 
+@dataclass(frozen=True)
+class DerivedTable:
+    """A table filled from one analysis file, as calculated values without own ids."""
+
+    name: str
+    keys: tuple[str, ...]
+    per_sensor: bool
+
+
+DERIVED_TABLES = (
+    DerivedTable("hourly_speeds", ("sensor_id", "hour_start"), per_sensor=True),
+    DerivedTable("daily_sensor_speeds", ("sensor_id", "local_date"), per_sensor=True),
+    DerivedTable("network_hours", ("data_source_id", "hour_start"), per_sensor=False),
+    DerivedTable(
+        "daily_speed_bins", ("data_source_id", "local_date", "from_kmh"), per_sensor=False
+    ),
+    DerivedTable("analysis_results", ("data_source_id", "name"), per_sensor=False),
+)
+
+
+def sync_table(
+    cursor: Cursor, table: DerivedTable, rows: pa.Table, source: int
+) -> tuple[int, int]:
+    """Make the table equal to the rows, and return the row count and rows changed."""
+    target = sql.Identifier("traffic", table.name)
+    staging = sql.Identifier(f"new_{table.name}")
+    cursor.execute(
+        sql.SQL(
+            "CREATE TEMP TABLE {} (LIKE {} INCLUDING DEFAULTS) ON COMMIT DROP"
+        ).format(staging, target)
+    )
+    copy_table(cursor, f"new_{table.name}", rows)
+
+    def join(names: Sequence[str], pattern: str, separator: str) -> sql.Composed:
+        return sql.SQL(separator).join(
+            sql.SQL(pattern).format(name=sql.Identifier(name)) for name in names
+        )
+
+    owned = sql.SQL(
+        "t.sensor_id IN (SELECT id FROM traffic.sensors WHERE data_source_id = %(source)s)"
+        if table.per_sensor
+        else "t.data_source_id = %(source)s"
+    )
+    cursor.execute(
+        sql.SQL(
+            "DELETE FROM {} t WHERE {} AND NOT EXISTS (SELECT FROM {} n WHERE {})"
+        ).format(target, owned, staging, join(table.keys, "n.{name} = t.{name}", " AND ")),
+        {"source": source},
+    )
+    changed = cursor.rowcount
+    names = rows.column_names
+    values = [name for name in names if name not in table.keys]
+    cursor.execute(
+        sql.SQL(
+            "INSERT INTO {target} AS t ({names}) SELECT {names} FROM {staging} "
+            "ON CONFLICT ({keys}) DO UPDATE SET {updates} "
+            "WHERE ROW({current}) IS DISTINCT FROM ROW({new})"
+        ).format(
+            target=target,
+            staging=staging,
+            names=join(names, "{name}", ", "),
+            keys=join(table.keys, "{name}", ", "),
+            updates=join(values, "{name} = excluded.{name}", ", "),
+            current=join(values, "t.{name}", ", "),
+            new=join(values, "excluded.{name}", ", "),
+        )
+    )
+    return rows.num_rows, changed + cursor.rowcount
+
+
+def read_derived(path: Path, table: DerivedTable, sensors: dict[str, int], source: int) -> pa.Table:
+    rows = pq.read_table(path / f"{table.name}.parquet")
+    if not table.per_sensor:
+        owner = pa.array(np.full(rows.num_rows, source, dtype=np.int32))
+        return rows.add_column(0, "data_source_id", owner)
+    ids = rows["sensor_id"].to_pandas().map(sensors).to_numpy(np.int32)
+    return rows.set_column(0, "sensor_id", pa.array(ids))
+
+
 def load_tables(cursor: Cursor, paths: Paths) -> dict[str, int]:
-    partitions = list_partitions(paths)
+    if not paths.analysis_results.is_file():
+        raise PipelineError("There is no analysis. Run the analyse command first.")
     splits = json.loads(paths.splits.read_text(encoding="utf-8"))
     # The hours in the files are in UTC and carry no zone.
     cursor.execute("SET LOCAL TIME ZONE 'UTC'")
     cursor.execute(STAGING_TABLES)
-    for name, path in (
-        ("new_sensors", paths.sensors),
-        ("new_connections", paths.connections),
+    free_flow = pd.read_parquet(paths.analysis / "sensors.parquet")
+    sensors = pd.read_parquet(paths.sensors).merge(free_flow, on="sensor_id", how="left")
+    for name, frame in (
+        ("new_sensors", sensors),
+        ("new_connections", pd.read_parquet(paths.connections)),
     ):
-        frame = pd.read_parquet(path)
         copy_table(cursor, name, pa.Table.from_pandas(frame, preserve_index=False))
-    for partition in partitions:
-        copy_table(cursor, "new_hours", aggregate_hours(partition))
 
-    source = {
-        "source": save_source(
-            cursor, splits["train"]["start_utc"], splits["test"]["end_utc"]
-        )
-    }
+    source_id = save_source(
+        cursor, splits["train"]["start_utc"], splits["test"]["end_utc"]
+    )
+    source = {"source": source_id}
     changed = 0
     for statement in (
         DELETE_SENSORS,
@@ -223,18 +266,25 @@ def load_tables(cursor: Cursor, paths: Paths) -> dict[str, int]:
         NEW_CONNECTIONS,
         DELETE_CONNECTIONS,
         SAVE_CONNECTIONS,
-        NEW_HOURS,
-        DELETE_HOURS,
-        SAVE_HOURS,
     ):
         cursor.execute(statement, source)
         if statement.lstrip().startswith(("DELETE", "INSERT")):
             changed += cursor.rowcount
     cursor.execute(COUNT_ROWS, source)
-    counts = cursor.fetchone()
-    assert counts is not None
-    names = ("data_sources", "sensors", "sensor_connections", "hourly_speeds")
-    return dict(zip(names, counts, strict=True)) | {"changed_rows": changed}
+    row = cursor.fetchone()
+    assert row is not None
+    counts = dict(zip(("data_sources", "sensors", "sensor_connections"), row, strict=True))
+
+    cursor.execute(
+        "SELECT external_id, id FROM traffic.sensors WHERE data_source_id = %(source)s",
+        source,
+    )
+    sensor_keys = dict(cursor.fetchall())
+    for table in DERIVED_TABLES:
+        rows = read_derived(paths.analysis, table, sensor_keys, source_id)
+        counts[table.name], table_changes = sync_table(cursor, table, rows, source_id)
+        changed += table_changes
+    return counts | {"changed_rows": changed}
 
 
 def load(paths: Paths, engine: Engine | None = None) -> dict[str, int]:

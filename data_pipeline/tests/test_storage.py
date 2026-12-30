@@ -1,6 +1,6 @@
 import json
 from collections.abc import Callable, Iterator
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from uuid import uuid4
 
 import pandas as pd
@@ -8,13 +8,15 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
 
+from data_pipeline.analysis import analyse
 from data_pipeline.cleaning import clean, get_local_hours, split
 from data_pipeline.config import DatabaseSettings, Paths, Rules
 from data_pipeline.dataset import KMH_PER_MPH
 from data_pipeline.flat_review import review_flat_readings
 from data_pipeline.reporting import write_report
 from data_pipeline.sources import RawData
-from data_pipeline.storage.parquet import write_dataset
+from data_pipeline.shared_days import compare_shared_days, summarise_shared_days
+from data_pipeline.storage.parquet import read_readings, write_analysis, write_dataset
 from data_pipeline.storage.postgres import create_database_engine, load
 from data_pipeline.validation import validate, write_findings
 
@@ -34,13 +36,19 @@ def raw(make_speeds: MakeSpeeds, make_raw: MakeRaw) -> RawData:
 def store(raw: RawData, paths: Paths) -> int:
     rules = Rules()
     data = clean(raw.speeds, rules)
+    shared_days = compare_shared_days(raw, data.copied_days)
     review = {
         "rules": asdict(rules),
         "flat_readings": review_flat_readings(
             data.source, get_local_hours(data.index), raw.connection_weights, rules
         ),
+        "shared_days": summarise_shared_days(shared_days, data.copied_days),
     }
-    return write_dataset(raw, data, split(data.index), review, paths)
+    rows = write_dataset(raw, data, split(data.index), review, shared_days, paths)
+    # Two days hold enough readings when a single night is required.
+    analysis = analyse(read_readings(paths), replace(rules, free_flow_min_nights=1))
+    write_analysis(analysis, paths)
+    return rows
 
 
 @pytest.fixture
@@ -89,6 +97,10 @@ def read_state(engine: Engine) -> list[list[tuple]]:
         "SELECT * FROM traffic.sensors ORDER BY id",
         "SELECT * FROM traffic.sensor_connections ORDER BY 1, 2",
         "SELECT * FROM traffic.hourly_speeds ORDER BY 1, 2",
+        "SELECT * FROM traffic.daily_sensor_speeds ORDER BY 1, 2",
+        "SELECT * FROM traffic.network_hours ORDER BY 1, 2",
+        "SELECT * FROM traffic.daily_speed_bins ORDER BY 1, 2, 3",
+        "SELECT * FROM traffic.analysis_results ORDER BY 1, 2",
     )
     with engine.connect() as connection:
         return [[tuple(row) for row in connection.execute(text(q))] for q in queries]
@@ -103,13 +115,15 @@ def test_repeated_load_changes_nothing(
     state = read_state(engine)
     second = load(paths, engine)
 
-    assert first == {
+    assert {name: first[name] for name in list(first)[:6]} == {
         "data_sources": 1,
         "sensors": 3,
         "sensor_connections": 3,
         "hourly_speeds": 3 * 48,
-        "changed_rows": 3 + 3 + 3 * 48,
+        "daily_sensor_speeds": 3 * 2,
+        "network_hours": 48,
     }
+    assert first["changed_rows"] == sum(first.values()) - 1 - first["changed_rows"]
     assert second == first | {"changed_rows": 0}
     assert read_state(engine) == state
 
@@ -131,7 +145,11 @@ def test_load_follows_changes_in_the_files(
     result = load(paths, engine)
 
     assert result["hourly_speeds"] == 3 * 47
-    assert result["changed_rows"] == 3 + 1
+    with engine.connect() as connection:
+        latest = connection.execute(
+            text("SELECT max(hour_start), count(*) FROM traffic.network_hours")
+        ).one()
+    assert tuple(latest) == (pd.Timestamp("2017-02-02 06:00", tz="UTC"), 47)
 
 
 def test_duplicated_readings_are_counted_per_hour(
@@ -195,7 +213,7 @@ def test_stored_values(raw: RawData, paths: Paths, engine: Engine) -> None:
         hours = connection.execute(
             text(
                 "SELECT external_id, mean_speed_mph, observed_readings, "
-                "filled_readings, missing_readings FROM traffic.hourly_speeds "
+                "filled_readings, missing_readings, analysed_readings FROM traffic.hourly_speeds "
                 "JOIN traffic.sensors s ON s.id = sensor_id WHERE hour_start IN "
                 "('2017-01-31 09:00+00', '2017-01-31 10:00+00') ORDER BY 1, hour_start"
             )
@@ -205,8 +223,11 @@ def test_stored_values(raw: RawData, paths: Paths, engine: Engine) -> None:
     assert len(source.files) == 3
     assert source.first_reading_at == pd.Timestamp("2017-01-31 08:00", tz="UTC")
     assert tuple(location) == ("First, north", -121.9, 37.1, 4326)
-    assert hours[0][2:] == (11, 1, 0)
-    assert hours[3][1:] == (None, 0, 0, 12)
+    assert hours[0][2:] == (11, 1, 0, 11)
+    assert hours[3][1:] == (None, 0, 0, 12, 0)
+    # The filled reading of the first hour does not contribute to its mean.
+    observed = raw.speeds.iloc[12:24, 0].drop(raw.speeds.index[13])
+    assert hours[0][1] == round(observed.mean(), 2)
 
 
 def test_report_matches_the_stored_readings(raw: RawData, paths: Paths) -> None:
