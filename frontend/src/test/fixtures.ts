@@ -2,7 +2,8 @@ const HOUR_COUNT = 24;
 const source = { name: "Open-Meteo", url: "https://open-meteo.com/" };
 
 const hourTimes = Array.from({ length: HOUR_COUNT }, (_, hour) =>
-  new Date(Date.UTC(2026, 0, 5, hour)).toISOString(),
+  // Whole hours in Asia/Kolkata, starting at midnight on 5 January.
+  new Date(Date.UTC(2026, 0, 4, 18 + hour, 30)).toISOString(),
 );
 
 export const city = {
@@ -45,6 +46,7 @@ export const hourlyWeather = {
 export const hourlyAirQuality = {
   updated_at: "2026-01-05T00:05:00Z",
   source,
+  interpolated: true,
   hours: hourTimes.map((time, hour) => ({ time, pm2_5: 10 + hour, pm10: 40 + hour })),
 };
 

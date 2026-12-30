@@ -51,4 +51,6 @@ class AirQualityHour(BaseModel):
 class HourlyAirQuality(LiveData):
     """`updated_at` is the time the forecast was retrieved."""
 
+    # True when values were interpolated because local hours fall between UTC hours.
+    interpolated: bool
     hours: list[AirQualityHour]

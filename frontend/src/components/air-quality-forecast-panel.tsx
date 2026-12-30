@@ -34,7 +34,6 @@ export function AirQualityForecastPanel() {
           hours={hours}
           series={series}
           axisLabel="Concentration (µg/m³)"
-          domain={[0, "auto"]}
           height={288}
           timeZone={timeZone}
         />

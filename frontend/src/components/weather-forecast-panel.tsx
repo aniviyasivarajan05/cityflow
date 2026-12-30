@@ -2,6 +2,7 @@
 
 import { ForecastPanel } from "@/components/forecast-panel";
 import { HourlyPlot, type Series } from "@/components/hourly-plot";
+import { getPaddedTicks } from "@/lib/axis";
 import { getHourlyWeather, type WeatherHour } from "@/lib/api";
 
 const temperature: Series<WeatherHour> = {
@@ -41,7 +42,7 @@ export function WeatherForecastPanel() {
               hours={hours}
               series={[temperature]}
               axisLabel="Temperature (°C)"
-              domain={["auto", "auto"]}
+              ticks={getPaddedTicks(hours.map((hour) => hour.temperature_c))}
               height={160}
               timeZone={timeZone}
               showTimeAxis={false}
@@ -53,7 +54,6 @@ export function WeatherForecastPanel() {
               hours={hours}
               series={[rain]}
               axisLabel="Rain (mm)"
-              domain={[0, rainTop]}
               ticks={[0, rainTop / 2, rainTop]}
               height={128}
               timeZone={timeZone}

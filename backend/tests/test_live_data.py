@@ -1,6 +1,9 @@
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from typing import Any
 from unittest.mock import AsyncMock
+from zoneinfo import ZoneInfo
 
 import httpx2
 import pytest
@@ -16,6 +19,7 @@ AIR_QUALITY_URL = "/api/v1/air-quality/current"
 HOURLY_WEATHER_URL = "/api/v1/weather/hourly"
 HOURLY_AIR_QUALITY_URL = "/api/v1/air-quality/hourly"
 ALL_URLS = [WEATHER_URL, AIR_QUALITY_URL, HOURLY_WEATHER_URL, HOURLY_AIR_QUALITY_URL]
+HOUR = timedelta(hours=1)
 SOURCE = {"name": "Open-Meteo", "url": "https://open-meteo.com/"}
 
 WEATHER_VALUES = {
@@ -35,17 +39,25 @@ AIR_QUALITY_VALUES = {
 }
 
 
-HOURS = [f"2026-01-05T{hour:02}:00" for hour in range(24)]
-HOURLY_WEATHER_VALUES = {
-    "time": HOURS,
-    "temperature_2m": [25.5, None, *[30.0] * 22],
-    "rain": [0.4, *[0.0] * 23],
-}
-HOURLY_AIR_QUALITY_VALUES = {
-    "time": HOURS,
-    "pm2_5": [18.3, *[20.0] * 23],
-    "pm10": [27.9, *[30.0] * 23],
-}
+def elapsed_hours(time: datetime) -> float:
+    """A value that rises steadily, so each result reveals the time it belongs to."""
+    return (time.replace(tzinfo=UTC) - datetime(2026, 1, 1, tzinfo=UTC)) / HOUR
+
+
+def build_series(
+    params: httpx2.QueryParams, name: str, step: timedelta
+) -> dict[str, list[Any]]:
+    start = datetime.fromisoformat(params[f"start_{name}"])
+    end = datetime.fromisoformat(params[f"end_{name}"])
+    times = [start + index * step for index in range((end - start) // step + 1)]
+    rising = [elapsed_hours(time) for time in times]
+    return {
+        "time": [time.strftime("%Y-%m-%dT%H:%M") for time in times],
+        "temperature_2m": rising,
+        "rain": [0.1] * len(times),
+        "pm2_5": rising,
+        "pm10": [value + 10 for value in rising],
+    }
 
 
 class Provider:
@@ -62,9 +74,13 @@ class Provider:
     @staticmethod
     def succeed(request: httpx2.Request) -> httpx2.Response:
         is_weather = request.url.path == "/v1/forecast"
-        if "hourly" in request.url.params:
-            hourly = HOURLY_WEATHER_VALUES if is_weather else HOURLY_AIR_QUALITY_VALUES
-            return httpx2.Response(200, json={"hourly": hourly})
+        params = request.url.params
+        if "minutely_15" in params:
+            series = build_series(params, "minutely_15", timedelta(minutes=15))
+            return httpx2.Response(200, json={"minutely_15": series})
+        if "hourly" in params:
+            series = build_series(params, "hour", HOUR)
+            return httpx2.Response(200, json={"hourly": series})
         values = WEATHER_VALUES if is_weather else AIR_QUALITY_VALUES
         return httpx2.Response(200, json={"current": values})
 
@@ -137,38 +153,80 @@ def test_air_quality_returns_provider_values(
     assert provider.requests[0].url.host == "air-quality-api.open-meteo.com"
 
 
-def test_hourly_weather_returns_24_hours(
-    client: TestClient, provider: Provider
+def read_hours(body: dict[str, Any], timezone: str) -> list[datetime]:
+    times = [datetime.fromisoformat(hour["time"]) for hour in body["hours"]]
+    assert len(times) == 24
+    assert all(after - before == HOUR for before, after in pairwise(times))
+    assert all(time.astimezone(ZoneInfo(timezone)).minute == 0 for time in times)
+    assert times[0] <= datetime.now(UTC) < times[0] + 2 * HOUR
+    return times
+
+
+ZONES = ["Asia/Kolkata", "Asia/Kathmandu", "Europe/London"]
+
+
+@pytest.mark.parametrize("timezone", ZONES)
+def test_hourly_weather_matches_local_hours(
+    client: TestClient, settings: Settings, timezone: str
 ) -> None:
+    settings.city_timezone = timezone
+
     body = client.get(HOURLY_WEATHER_URL).json()
 
+    times = read_hours(body, timezone)
     assert body["source"] == SOURCE
-    assert len(body["hours"]) == 24
-    assert body["hours"][:2] == [
-        {"time": "2026-01-05T00:00:00Z", "temperature_c": 25.5, "rain_mm": 0.4},
-        {"time": "2026-01-05T01:00:00Z", "temperature_c": None, "rain_mm": 0.0},
-    ]
-    assert provider.requests[0].url.params["forecast_hours"] == "24"
+    for time, hour in zip(times, body["hours"], strict=True):
+        assert hour["temperature_c"] == elapsed_hours(time)
+        assert hour["rain_mm"] == 0.4
 
 
-def test_hourly_air_quality_returns_24_hours(client: TestClient) -> None:
+@pytest.mark.parametrize("timezone", ZONES)
+def test_hourly_air_quality_matches_local_hours(
+    client: TestClient, settings: Settings, timezone: str
+) -> None:
+    settings.city_timezone = timezone
+
     body = client.get(HOURLY_AIR_QUALITY_URL).json()
 
-    assert body["source"] == SOURCE
-    assert len(body["hours"]) == 24
-    assert body["hours"][0] == {
-        "time": "2026-01-05T00:00:00Z",
-        "pm2_5": 18.3,
-        "pm10": 27.9,
-    }
+    times = read_hours(body, timezone)
+    assert body["interpolated"] is (timezone != "Europe/London")
+    for time, hour in zip(times, body["hours"], strict=True):
+        assert hour["pm2_5"] == pytest.approx(elapsed_hours(time), abs=0.06)
+        assert hour["pm10"] == pytest.approx(elapsed_hours(time) + 10, abs=0.06)
 
 
-def test_hourly_series_of_unequal_length_are_rejected(
+def change_series(
+    change: Callable[[dict[str, list[Any]]], None],
+) -> Callable[[httpx2.Request], httpx2.Response]:
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        body = Provider.succeed(request).json()
+        change(next(iter(body.values())))
+        return httpx2.Response(200, json=body)
+
+    return respond
+
+
+def test_gap_in_a_series_is_reported_as_null(
     client: TestClient, provider: Provider
 ) -> None:
-    provider.respond = lambda _: httpx2.Response(
-        200, json={"hourly": HOURLY_WEATHER_VALUES | {"rain": [0.0]}}
-    )
+    def remove_values(series: dict[str, list[Any]]) -> None:
+        series["rain"][0] = None
+        series["pm2_5"][1] = None
+
+    provider.respond = change_series(remove_values)
+
+    weather = client.get(HOURLY_WEATHER_URL).json()["hours"]
+    air_quality = client.get(HOURLY_AIR_QUALITY_URL).json()["hours"]
+
+    assert [hour["rain_mm"] for hour in weather[:2]] == [None, 0.4]
+    assert [hour["pm2_5"] is None for hour in air_quality[:3]] == [True, True, False]
+
+
+@pytest.mark.parametrize("name", ["time", "rain"])
+def test_incomplete_series_is_rejected(
+    client: TestClient, provider: Provider, name: str
+) -> None:
+    provider.respond = change_series(lambda series: series[name].pop())
 
     assert client.get(HOURLY_WEATHER_URL).status_code == 503
 
@@ -194,7 +252,7 @@ def time_out(request: httpx2.Request) -> httpx2.Response:
         time_out,
         lambda _: httpx2.Response(500),
         lambda _: httpx2.Response(200, text="not json"),
-        lambda _: httpx2.Response(200, json={"current": {}, "hourly": {}}),
+        lambda _: httpx2.Response(200, json={"current": {}, "hourly": {}, "minutely_15": {}}),
     ],
     ids=["timeout", "server-error", "invalid-json", "missing-values"],
 )

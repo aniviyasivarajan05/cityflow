@@ -62,6 +62,8 @@ export interface AirQualityHour {
 
 export interface Hourly<T> extends LiveData {
   hours: T[];
+  /** True when values were interpolated to fall on the city's local hours. */
+  interpolated?: boolean;
 }
 
 /** Rejects unless the response has an accepted status and contains `field`. */

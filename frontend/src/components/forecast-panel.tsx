@@ -8,6 +8,7 @@ import { Loading, Skeleton, Unavailable } from "@/components/request-state";
 import { SourceNote } from "@/components/source-note";
 import type { Hourly } from "@/lib/api";
 import { formatClock, formatNumber } from "@/lib/format";
+import { LIVE_DATA_REFRESH_MS } from "@/lib/refresh";
 import { useRequest } from "@/lib/use-request";
 
 function Legend<T>({ series }: { series: Series<T>[] }) {
@@ -95,7 +96,7 @@ export function ForecastPanel<T extends { time: string }>({
   series,
   children,
 }: ForecastPanelProps<T>) {
-  const { state, retry } = useRequest(request);
+  const { state, retry } = useRequest(request, LIVE_DATA_REFRESH_MS);
   const timeZone = useTimeZone();
 
   return (
@@ -124,7 +125,15 @@ export function ForecastPanel<T extends { time: string }>({
             series={series}
             timeZone={timeZone}
           />
-          <SourceNote data={state.data} kind="Modelled forecast" />
+          <SourceNote
+            data={state.data}
+            kind={
+              state.data.interpolated
+                ? "Modelled forecast, interpolated to local hours"
+                : "Modelled forecast"
+            }
+            stale={state.stale}
+          />
         </>
       )}
     </Panel>

@@ -61,6 +61,13 @@ function PlotTooltip<T>({
   );
 }
 
+/** Every third hour on the city's clock, such as 12:00 and 15:00. */
+function getAxisTimes(hours: { time: string }[], timeZone?: string): string[] {
+  return hours
+    .map(({ time }) => time)
+    .filter((time) => parseInt(formatClock(time, timeZone), 10) % 3 === 0);
+}
+
 const axisText = { fill: "var(--color-ink-muted)", fontSize: 12 };
 
 interface HourlyPlotProps<T> {
@@ -69,8 +76,7 @@ interface HourlyPlotProps<T> {
   hours: T[];
   series: Series<T>[];
   axisLabel: string;
-  domain: [number | "auto", number | "auto"];
-  /** Chosen automatically when omitted. */
+  /** Also sets the range of the value axis, which otherwise starts at zero. */
   ticks?: number[];
   height: number;
   timeZone?: string;
@@ -87,7 +93,6 @@ export function HourlyPlot<T extends { time: string }>({
   hours,
   series,
   axisLabel,
-  domain,
   ticks,
   height,
   timeZone,
@@ -112,6 +117,8 @@ export function HourlyPlot<T extends { time: string }>({
           tickLine={false}
           axisLine={{ stroke: "var(--color-line)" }}
           tickFormatter={(time: string) => formatClock(time, timeZone)}
+          ticks={getAxisTimes(hours, timeZone)}
+          interval="equidistantPreserveStart"
           minTickGap={24}
           label={{
             value: `Local time (${getZoneLabel(hours[0].time, timeZone)})`,
@@ -122,7 +129,7 @@ export function HourlyPlot<T extends { time: string }>({
         />
         <YAxis
           width={56}
-          domain={domain}
+          domain={ticks ? [ticks[0], ticks[ticks.length - 1]] : [0, "auto"]}
           ticks={ticks}
           tickCount={4}
           interval={0}

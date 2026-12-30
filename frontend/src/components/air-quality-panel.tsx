@@ -8,9 +8,15 @@ import { SourceNote } from "@/components/source-note";
 import { StatusLabel } from "@/components/status-label";
 import { getAqiCategory } from "@/lib/air-quality";
 import { getAirQuality, type CurrentAirQuality } from "@/lib/api";
+import { LIVE_DATA_REFRESH_MS } from "@/lib/refresh";
 import { useRequest } from "@/lib/use-request";
 
-function AirQualityDetails({ airQuality }: { airQuality: CurrentAirQuality }) {
+interface DetailsProps {
+  airQuality: CurrentAirQuality;
+  stale: boolean;
+}
+
+function AirQualityDetails({ airQuality, stale }: DetailsProps) {
   const { us_aqi: aqi, pm2_5, pm10 } = airQuality;
 
   return (
@@ -27,13 +33,13 @@ function AirQualityDetails({ airQuality }: { airQuality: CurrentAirQuality }) {
         <Measurement icon={CircleDot} label="PM2.5" value={pm2_5} unit="µg/m³" />
         <Measurement icon={Grip} label="PM10" value={pm10} unit="µg/m³" />
       </MeasurementGrid>
-      <SourceNote data={airQuality} kind="Modelled values" />
+      <SourceNote data={airQuality} kind="Modelled values" stale={stale} />
     </>
   );
 }
 
 export function AirQualityPanel() {
-  const { state, retry } = useRequest(getAirQuality);
+  const { state, retry } = useRequest(getAirQuality, LIVE_DATA_REFRESH_MS);
 
   return (
     <Panel title="Air quality">
@@ -51,7 +57,7 @@ export function AirQualityPanel() {
         />
       )}
       {state.status === "success" && (
-        <AirQualityDetails airQuality={state.data} />
+        <AirQualityDetails airQuality={state.data} stale={state.stale} />
       )}
     </Panel>
   );

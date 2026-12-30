@@ -89,7 +89,7 @@ Stop PostgreSQL and Redis with `docker compose down`. The database volume is kep
 
 All settings live in `.env` at the project root and are described in [.env.example](.env.example). To use another city, change the `CITY_*` variables, including `CITY_TIMEZONE`, and restart the backend.
 
-The Open-Meteo addresses, request timeout and cache duration are set by the `OPEN_METEO_*` and `LIVE_DATA_CACHE_SECONDS` variables. The defaults need no API key.
+The Open-Meteo addresses, request timeout and cache duration are set by the `OPEN_METEO_*` and `LIVE_DATA_CACHE_SECONDS` variables. The defaults need no API key. The web application refreshes its data at the same interval as the cache duration.
 
 ## API
 

@@ -105,8 +105,8 @@ test("weather forecast has a legend and lists 24 hours in local time", async () 
   const table = await screen.findByRole("table", { hidden: true });
   const rows = [...table.querySelectorAll("tbody tr")];
   expect(rows).toHaveLength(24);
-  await vi.waitFor(() => expect(rows[0].textContent).toBe("05:30200.4"));
-  expect(rows[1].textContent).toBe("06:3020.1Not available");
+  await vi.waitFor(() => expect(rows[0].textContent).toBe("00:00200.4"));
+  expect(rows[1].textContent).toBe("01:0020.1Not available");
 });
 
 test("air quality forecast lists both series", async () => {
@@ -117,6 +117,7 @@ test("air quality forecast lists both series", async () => {
     "TimePM2.5 (µg/m³)PM10 (µg/m³)",
   );
   expect(table.querySelectorAll("tbody tr")).toHaveLength(24);
+  expect(screen.getByText(/interpolated to local hours/)).toBeTruthy();
 });
 
 test("forecast shows an unavailable state", async () => {
@@ -139,4 +140,31 @@ test("system status reads the report that accompanies a 503 response", async () 
   ).toBeTruthy();
   expect(screen.getByText("Connected")).toBeTruthy();
   expect(screen.getByText("Not connected")).toBeTruthy();
+});
+
+test("a failed refresh keeps the values and marks them as out of date", async () => {
+  renderPanel(
+    <>
+      <WeatherPanel />
+      <SystemStatus />
+    </>,
+  );
+  expect(await screen.findByText("31.4")).toBeTruthy();
+  expect(screen.queryByText(/Out of date/)).toBeNull();
+
+  fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+  fireEvent(document, new Event("visibilitychange"));
+
+  expect(await screen.findByText("Out of date, refresh failed")).toBeTruthy();
+  expect(screen.getByText("31.4")).toBeTruthy();
+  // The status reports the present, so it does not keep an earlier result.
+  expect(
+    await screen.findByRole("button", { name: /System status:\s*Unavailable/ }),
+  ).toBeTruthy();
+
+  fetchMock.mockImplementation(respond);
+  fireEvent(document, new Event("visibilitychange"));
+  await vi.waitFor(() =>
+    expect(screen.queryByText("Out of date, refresh failed")).toBeNull(),
+  );
 });

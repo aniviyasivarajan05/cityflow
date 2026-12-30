@@ -61,6 +61,11 @@ Each cache operation is limited to half a second. If Redis is unavailable, the r
 
 For current values, `updated_at` is the time the values apply to, as given by the provider. For hourly forecasts it is the time the forecast was retrieved, because the provider does not state when the model ran. Hourly rain is the total for the hour ending at the given time.
 
+**Local hours.** Hourly forecasts fall on whole hours of the city's clock, such as 12:00. Open-Meteo's hourly series follows whole UTC hours, and in zones such as India (UTC+5:30) it labels those values as local hours without adjusting them. The backend therefore builds local hours itself:
+
+- Weather uses the 15-minute series, taking the temperature at each local hour and adding up the rain of the four quarters before it.
+- Air quality has no 15-minute series. Where local hours fall between UTC hours, values are interpolated linearly between the two nearest hours, `interpolated` is set to `true`, and the panel says so.
+
 All times are returned in UTC. `/api/v1/city` supplies the city's time zone for display.
 
 **Errors.** Failed requests share one format:
@@ -84,7 +89,9 @@ All times are returned in UTC. `/api/v1/city` supplies the city's time zone for 
 | `src/lib/` | API client, request state and formatting |
 | `src/test/` | Shared test data |
 
-The city is loaded once by `CityProvider`, which supplies the top bar, the map and the time zone for every displayed time. The system status, weather, air quality and forecast panels load independently. Each has loading, unavailable and success states, and the unavailable state offers a retry. The map also reports when its style or tiles cannot be loaded.
+The city is loaded once by `CityProvider`, which supplies the top bar, the map and the time zone for every displayed time. The system status, weather, air quality and forecast panels load independently. Each has loading, unavailable and success states, and the unavailable state offers a retry. While the page is visible, weather, air quality and forecasts refresh at the interval set by `LIVE_DATA_CACHE_SECONDS`, and system status refreshes every 60 seconds. Refreshing pauses while the tab is hidden and resumes with an immediate refresh. The last values stay on screen during a refresh and are marked as out of date if it fails. System status is the exception: if the API does not answer, it changes to unavailable.
+
+The map also reports when its style or tiles cannot be loaded.
 
 Temperature and rainfall are drawn as two plots over one time axis, because their units differ. Each forecast panel includes a table of its hourly values.
 
@@ -94,4 +101,4 @@ To add a page, create its route in `src/app/` and add an entry to `src/config/na
 
 ## Configuration
 
-The root `.env` file is shared by Docker Compose, the backend and the frontend. Real environment variables take precedence over the file. Only `NEXT_PUBLIC_API_BASE_URL` is included in the browser bundle, and its value is fixed when the frontend is built.
+The root `.env` file is shared by Docker Compose, the backend and the frontend. Real environment variables take precedence over the file. Only `NEXT_PUBLIC_API_BASE_URL` and `LIVE_DATA_CACHE_SECONDS` are included in the browser bundle, and their values are fixed when the frontend is built.

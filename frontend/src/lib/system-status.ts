@@ -31,6 +31,10 @@ function report(
   };
 }
 
+/** Earlier results are not kept, because no answer means the API is down now. */
+export const isApiUnreachable = (state: RequestState<unknown>) =>
+  state.status === "error" || (state.status === "success" && state.stale);
+
 const describe = ({ status }: ServiceStatus) =>
   status === "up" ? CONNECTED : NOT_CONNECTED;
 
@@ -40,7 +44,7 @@ export function getSystemReport(
   if (state.status === "loading") {
     return report(CHECKING, CHECKING, CHECKING, CHECKING);
   }
-  if (state.status === "error") {
+  if (state.status === "error" || state.stale) {
     return report(UNAVAILABLE, UNAVAILABLE, UNKNOWN, UNKNOWN);
   }
   if (!state.data) return report(DEGRADED, OPERATIONAL, UNKNOWN, UNKNOWN);

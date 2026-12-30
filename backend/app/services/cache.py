@@ -32,7 +32,8 @@ async def get_or_fetch[T: BaseModel](
     fetch: Callable[[], Awaitable[T]],
 ) -> T:
     """Return the cached value for the configured city, or fetch and cache it."""
-    key = f"cityflow:{name}:{settings.city_latitude}:{settings.city_longitude}"
+    location = f"{settings.city_latitude}:{settings.city_longitude}"
+    key = f"cityflow:{name}:{location}:{settings.city_timezone}"
     try:
         cached = await read_cache(settings, key)
     except CACHE_ERRORS as exc:

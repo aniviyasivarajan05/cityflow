@@ -4,13 +4,14 @@ import { ChevronDown } from "lucide-react";
 import { RetryButton } from "@/components/request-state";
 import { StatusLabel } from "@/components/status-label";
 import { getServices } from "@/lib/api";
-import { getSystemReport } from "@/lib/system-status";
+import { SYSTEM_STATUS_REFRESH_MS } from "@/lib/refresh";
+import { getSystemReport, isApiUnreachable } from "@/lib/system-status";
 import { useRequest } from "@/lib/use-request";
 
 const DETAILS_ID = "system-status-details";
 
 export function SystemStatus() {
-  const { state, retry } = useRequest(getServices);
+  const { state, retry } = useRequest(getServices, SYSTEM_STATUS_REFRESH_MS);
   const { overall, components } = getSystemReport(state);
 
   return (
@@ -50,7 +51,7 @@ export function SystemStatus() {
             </div>
           ))}
         </dl>
-        {state.status === "error" && (
+        {isApiUnreachable(state) && (
           <p className="mb-3 text-ink-muted">
             The CityFlow API did not respond. Check that the backend is running.
           </p>
