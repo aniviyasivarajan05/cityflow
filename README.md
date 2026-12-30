@@ -25,6 +25,7 @@ The frontend and backend run directly on the host. Docker Compose runs PostgreSQ
 | --- | --- |
 | Frontend | Next.js (App Router), React, TypeScript, Tailwind CSS, MapLibre GL JS, Recharts, Lucide icons |
 | Backend | Python 3.12, FastAPI, Pydantic, HTTPX2 |
+| Data pipeline | Python 3.12, pandas, PyArrow, SQLAlchemy, Alembic |
 | Data services | PostgreSQL 17 with PostGIS 3.5, Redis 8 |
 | Testing | Pytest, Vitest, Testing Library |
 
@@ -91,6 +92,18 @@ All settings live in `.env` at the project root and are described in [.env.examp
 
 The Open-Meteo addresses, request timeout and cache duration are set by the `OPEN_METEO_*` and `LIVE_DATA_CACHE_SECONDS` variables. The defaults need no API key. The web application refreshes its data at the same interval as the cache duration.
 
+## Traffic data
+
+`data_pipeline/` downloads, checks, cleans and stores PEMS-BAY, a historical dataset of freeway speeds from the San Francisco Bay Area. It does not describe Thrissur and contains no vehicle counts. The pipeline has its own virtual environment:
+
+```powershell
+py -3.12 -m venv .venv-pipeline
+.\.venv-pipeline\Scripts\python.exe -m pip install -r data_pipeline\requirements-dev.txt
+.\.venv-pipeline\Scripts\python.exe -m data_pipeline run
+```
+
+PostgreSQL must be running. See [docs/data-pipeline.md](docs/data-pipeline.md) for the separate stages, cleaning rules and limitations.
+
 ## API
 
 | Endpoint | Response |
@@ -108,6 +121,7 @@ The Open-Meteo addresses, request timeout and cache duration are set by the `OPE
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest backend
+.\.venv-pipeline\Scripts\python.exe -m pytest data_pipeline
 npm.cmd --prefix frontend run lint
 npm.cmd --prefix frontend run typecheck
 npm.cmd --prefix frontend test
@@ -115,7 +129,7 @@ npm.cmd --prefix frontend run build
 docker compose config --quiet
 ```
 
-The tests do not need Docker, a running backend or an internet connection.
+The tests do not need a running backend or an internet connection. The database tests of the pipeline create a temporary database and are skipped when PostgreSQL is not running. All other tests run without Docker.
 
 ## Data and map attribution
 
@@ -126,12 +140,13 @@ The tests do not need Docker, a running backend or an internet connection.
 | [OpenFreeMap](https://openfreemap.org) | Map style and tile hosting | Attribution required |
 | [OpenMapTiles](https://www.openmaptiles.org/) | Map schema and style | Attribution required |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | Map data | [ODbL](https://opendatacommons.org/licenses/odbl/) |
+| [PEMS-BAY](https://doi.org/10.5281/zenodo.5146275) | Historical freeway speeds, San Francisco Bay Area | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
-Attribution appears on the map and at the foot of the Overview page, and must stay visible. Weather and air quality values are model estimates for the city coordinates, not readings from local sensors.
+Map, weather and air quality attribution appears on the map and at the foot of the Overview page, and must stay visible. Weather and air quality values are model estimates for the city coordinates, not readings from local sensors.
 
 ## Roadmap
 
-- Traffic data ingestion
+- Live traffic data for the pilot city
 - Traffic forecasting
 - Congestion analysis
 - Routing

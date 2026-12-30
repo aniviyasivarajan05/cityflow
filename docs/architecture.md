@@ -6,12 +6,13 @@
 | --- | --- | --- |
 | Frontend | `frontend/` | Web interface, rendered with Next.js |
 | Backend | `backend/` | HTTP API, configuration and service checks |
+| Data pipeline | `data_pipeline/` | Import of historical traffic data |
 | PostgreSQL with PostGIS | `docker-compose.yml` | Relational and geospatial storage |
 | Redis | `docker-compose.yml` | Cache for weather and air quality |
 | Open-Meteo | External service | Weather and air quality data |
 | OpenFreeMap | External service | Map style and tiles |
 
-PostgreSQL is provisioned and monitored. No application data is stored in it yet.
+PostgreSQL stores the historical traffic data in the `traffic` schema. The backend monitors the database but does not read this data yet.
 
 ## How the components connect
 
@@ -20,6 +21,7 @@ PostgreSQL is provisioned and monitored. No application data is stored in it yet
 3. The browser loads the map style and tiles directly from OpenFreeMap.
 4. The backend requests weather and air quality from Open-Meteo and caches them in Redis on port 6379.
 5. The backend connects to PostgreSQL on port 5433 and to Redis when readiness is requested.
+6. The data pipeline runs on demand from the command line, independently of the backend. It writes Parquet files below `data/` and loads PostgreSQL. See [data-pipeline.md](data-pipeline.md).
 
 Both data services listen on `127.0.0.1` only, so other machines on the network cannot reach them. Host port 5433 avoids a clash with a local PostgreSQL installation.
 
@@ -101,4 +103,4 @@ To add a page, create its route in `src/app/` and add an entry to `src/config/na
 
 ## Configuration
 
-The root `.env` file is shared by Docker Compose, the backend and the frontend. Real environment variables take precedence over the file. Only `NEXT_PUBLIC_API_BASE_URL` and `LIVE_DATA_CACHE_SECONDS` are included in the browser bundle, and their values are fixed when the frontend is built.
+The root `.env` file is shared by Docker Compose, the backend, the frontend and the data pipeline. Real environment variables take precedence over the file. Only `NEXT_PUBLIC_API_BASE_URL` and `LIVE_DATA_CACHE_SECONDS` are included in the browser bundle, and their values are fixed when the frontend is built.

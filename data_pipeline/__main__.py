@@ -1,0 +1,82 @@
+import argparse
+import logging
+import sys
+from collections.abc import Callable
+
+from data_pipeline import reporting
+from data_pipeline.cleaning import clean, split
+from data_pipeline.config import Paths
+from data_pipeline.dataset import FILES
+from data_pipeline.download import download
+from data_pipeline.errors import PipelineError
+from data_pipeline.sources import read_raw
+from data_pipeline.storage.parquet import write_dataset
+from data_pipeline.storage.postgres import load
+from data_pipeline.validation import validate, write_findings
+
+logger = logging.getLogger("data_pipeline")
+
+
+def run_download(paths: Paths) -> None:
+    logger.info("%d files downloaded", download(FILES, paths.raw))
+
+
+def run_validate(paths: Paths) -> None:
+    findings = validate(read_raw(paths.raw))
+    write_findings(findings, paths.validation)
+    for finding in findings:
+        level = logging.WARNING if finding.level == "warning" else logging.INFO
+        logger.log(level, "%s: %s", finding.check, finding.message)
+
+
+def run_clean(paths: Paths) -> None:
+    raw = read_raw(paths.raw)
+    # Cleaning relies on these conditions, so it never starts from unusable data.
+    validate(raw)
+    data = clean(raw.speeds)
+    rows = write_dataset(raw, data, split(data.index), paths)
+    logger.info("%d readings written to %s", rows, paths.readings)
+
+
+def run_load(paths: Paths) -> None:
+    for name, count in load(paths).items():
+        logger.info("%s: %d", name, count)
+
+
+def run_report(paths: Paths) -> None:
+    report = reporting.write_report(paths)
+    logger.info("Coverage is %s%%", report["quality"]["coverage_percent"])
+    logger.info("Report written to %s", paths.report_markdown)
+
+
+STAGES: dict[str, tuple[Callable[[Paths], None], str]] = {
+    "download": (run_download, "download the source files and verify their checksums"),
+    "validate": (run_validate, "check the source files"),
+    "clean": (run_clean, "write the cleaned readings as Parquet"),
+    "load": (run_load, "load sensors and hourly speeds into PostgreSQL"),
+    "report": (run_report, "write the data quality report"),
+}
+
+
+def main(arguments: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m data_pipeline")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, (_, description) in STAGES.items():
+        commands.add_parser(name, help=description)
+    commands.add_parser("run", help="run every stage in order")
+    command = parser.parse_args(arguments).command
+
+    logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
+    try:
+        for name in STAGES if command == "run" else [command]:
+            logger.info("Stage: %s", name)
+            STAGES[name][0](Paths())
+    except PipelineError as exc:
+        logger.error("%s", exc)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
