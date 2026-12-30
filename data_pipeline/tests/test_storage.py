@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable, Iterator
+from dataclasses import asdict
 from uuid import uuid4
 
 import pandas as pd
@@ -7,9 +8,10 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
 
-from data_pipeline.cleaning import clean, split
-from data_pipeline.config import DatabaseSettings, Paths
+from data_pipeline.cleaning import clean, get_local_hours, split
+from data_pipeline.config import DatabaseSettings, Paths, Rules
 from data_pipeline.dataset import KMH_PER_MPH
+from data_pipeline.flat_review import review_flat_readings
 from data_pipeline.reporting import write_report
 from data_pipeline.sources import RawData
 from data_pipeline.storage.parquet import write_dataset
@@ -30,8 +32,15 @@ def raw(make_speeds: MakeSpeeds, make_raw: MakeRaw) -> RawData:
 
 
 def store(raw: RawData, paths: Paths) -> int:
-    data = clean(raw.speeds)
-    return write_dataset(raw, data, split(data.index), paths)
+    rules = Rules()
+    data = clean(raw.speeds, rules)
+    review = {
+        "rules": asdict(rules),
+        "flat_readings": review_flat_readings(
+            data.source, get_local_hours(data.index), raw.connection_weights, rules
+        ),
+    }
+    return write_dataset(raw, data, split(data.index), review, paths)
 
 
 @pytest.fixture
@@ -125,6 +134,50 @@ def test_load_follows_changes_in_the_files(
     assert result["changed_rows"] == 3 + 1
 
 
+def test_duplicated_readings_are_counted_per_hour(
+    raw: RawData, paths: Paths, engine: Engine
+) -> None:
+    raw.speeds.iloc[288:, 2] = raw.speeds.iloc[:288, 2].to_numpy()
+    store(raw, paths)
+    load(paths, engine)
+
+    with engine.connect() as connection:
+        hours = connection.execute(
+            text(
+                "SELECT external_id, count(*), min(hour_start) "
+                "FROM traffic.hourly_speeds JOIN traffic.sensors s ON s.id = sensor_id "
+                "WHERE duplicated_readings = 12 GROUP BY external_id"
+            )
+        ).all()
+
+    start = pd.Timestamp("2017-02-01 08:00", tz="UTC")
+    assert [tuple(row) for row in hours] == [("1003", 24, start)]
+
+
+def test_report_lists_copied_days(raw: RawData, paths: Paths) -> None:
+    raw.speeds.iloc[288:, 2] = raw.speeds.iloc[:288, 2].to_numpy()
+    write_findings(validate(raw, Rules()), paths.validation)
+    store(raw, paths)
+
+    write_report(paths)
+
+    report = json.loads(paths.report_json.read_text())
+    assert report["copied_days"]["pairs"] == [
+        {
+            "copied_day": "2017-02-01",
+            "source_day": "2017-01-31",
+            "split": "train and validation and test",
+            "source_split": "train",
+            "sensors": ["1003"],
+            "lowest_match_percent": 100.0,
+        }
+    ]
+    periods = report["splits"].values()
+    assert sum(period["usability"]["duplicated"] for period in periods) == 288
+    assert report["splits"]["test"]["usability"]["sensors_without_usable_windows"] == 1
+    assert "| 2017-02-01 | 2017-01-31 | 1 | 100.0% |" in paths.report_markdown.read_text()
+
+
 def test_stored_values(raw: RawData, paths: Paths, engine: Engine) -> None:
     store(raw, paths)
     load(paths, engine)
@@ -157,7 +210,7 @@ def test_stored_values(raw: RawData, paths: Paths, engine: Engine) -> None:
 
 
 def test_report_matches_the_stored_readings(raw: RawData, paths: Paths) -> None:
-    write_findings(validate(raw), paths.validation)
+    write_findings(validate(raw, Rules()), paths.validation)
     store(raw, paths)
 
     write_report(paths)

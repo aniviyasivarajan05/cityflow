@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from data_pipeline import detection
+from data_pipeline.config import Rules
 from data_pipeline.dataset import (
     EXPECTED_READINGS,
     EXPECTED_SENSORS,
@@ -35,8 +36,6 @@ SENSOR_COLUMNS = {
 DAYLIGHT_SAVING_DAY = pd.Timestamp("2017-03-12")
 INTERVAL = pd.Timedelta(minutes=INTERVAL_MINUTES)
 
-# Free-flowing freeway traffic at night runs close to the 65 mph limit.
-FREE_FLOW_RANGE_MPH = (55, 80)
 NIGHT_HOURS = range(1, 5)
 SUDDEN_CHANGE_MPH = 40
 
@@ -189,7 +188,7 @@ def check_unit(raw: RawData) -> Iterator[Finding]:
         yield Finding("speed unit", "warning", "There are no night readings to test")
         return
     median = float(np.median(values))
-    low, high = FREE_FLOW_RANGE_MPH
+    low, high = detection.FREE_FLOW_RANGE_MPH
     plausible = low <= median <= high
     yield Finding(
         "speed unit",
@@ -201,7 +200,7 @@ def check_unit(raw: RawData) -> Iterator[Finding]:
     )
 
 
-def check_values(raw: RawData) -> Iterator[Finding]:
+def check_values(raw: RawData, rules: Rules) -> Iterator[Finding]:
     speeds = raw.speeds.sort_index()
     values, ids = speeds.to_numpy(), speeds.columns
     local = pd.DatetimeIndex(speeds.index)
@@ -229,11 +228,12 @@ def check_values(raw: RawData) -> Iterator[Finding]:
         f"readings are below 0 or above {detection.MAX_SPEED_MPH:.0f} mph",
         highest_mph=float(np.nanmax(values)),
     )
-    flat = detection.find_flat(values)
+    flat = detection.find_flat(values, local.hour.to_numpy(), rules)
     yield count(
         "flat readings",
         flat,
-        "readings continue a value that had not changed for an hour",
+        f"readings continue a value unchanged for {rules.flat_limit_hours:g} h, not "
+        "counting steady night traffic",
         longest_run_readings=int(detection.get_run_positions(values).max()),
     )
     change = np.abs(np.diff(values, axis=0)) > SUDDEN_CHANGE_MPH
@@ -244,20 +244,26 @@ def check_values(raw: RawData) -> Iterator[Finding]:
         "they are kept",
     )
 
-    repeated = detection.find_repeated_days(values, local)
-    share = repeated.mean(axis=0)
-    copied = [str(ids[column]) for column in np.flatnonzero(share > 0.9)]
-    days = int(repeated.sum()) // READINGS_PER_DAY
+    copies, shared = detection.find_copied_days(values, local, list(ids))
+    per_sensor = copies["sensor_id"].value_counts() / local.normalize().nunique()
+    mostly_copied = sorted(per_sensor.index[per_sensor > 0.9])
     yield Finding(
-        "repeated days",
-        "warning" if days else "ok",
-        f"{days:,} sensor-days are exact copies of an earlier day of the same sensor; "
-        f"{len(copied)} sensors consist of little else",
+        "copied days",
+        "warning" if len(copies) else "ok",
+        f"{len(copies):,} sensor-days copy an earlier day; {len(mostly_copied)} sensors "
+        "consist of little else",
         {
-            "sensor_days": days,
-            "sensors": int(repeated.any(axis=0).sum()),
-            "almost_entirely_repeated_sensors": copied,
+            "sensor_days": len(copies),
+            "sensors": len(per_sensor),
+            "mostly_copied_sensors": mostly_copied,
         },
+    )
+    yield Finding(
+        "shared days",
+        "warning" if shared else "ok",
+        f"{shared:,} sensor-days equal another sensor on the same day; they are not "
+        "flagged, as neither is a later copy",
+        {"sensor_days": shared},
     )
     frozen = detection.find_network_repeats(values)
     yield Finding(
@@ -269,7 +275,7 @@ def check_values(raw: RawData) -> Iterator[Finding]:
     )
 
 
-def validate(raw: RawData) -> list[Finding]:
+def validate(raw: RawData, rules: Rules) -> list[Finding]:
     """Run every check, then raise if any problem makes the data unusable."""
     findings = [
         *check_shape(raw),
@@ -278,7 +284,7 @@ def validate(raw: RawData) -> list[Finding]:
         *check_times(raw),
     ]
     raise_if_critical(findings)
-    findings += [*check_unit(raw), *check_values(raw)]
+    findings += [*check_unit(raw), *check_values(raw, rules)]
     raise_if_critical(findings)
     return findings
 

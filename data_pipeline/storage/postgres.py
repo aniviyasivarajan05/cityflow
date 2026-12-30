@@ -87,7 +87,8 @@ WHERE c.weight IS DISTINCT FROM excluded.weight
 NEW_HOURS = """
 CREATE TEMP TABLE keyed_hours ON COMMIT DROP AS
 SELECT s.id, n.hour_start, n.mean_speed_mph, n.mean_speed_kmh, n.min_speed_mph,
-    n.max_speed_mph, n.observed_readings, n.filled_readings, n.missing_readings
+    n.max_speed_mph, n.observed_readings, n.filled_readings, n.missing_readings,
+    n.duplicated_readings
 FROM new_hours n
 JOIN traffic.sensors s ON s.external_id = n.sensor_id AND s.data_source_id = %(source)s
 """
@@ -99,14 +100,19 @@ AND NOT EXISTS (
 )
 """
 SAVE_HOURS = """
-INSERT INTO traffic.hourly_speeds AS h
+INSERT INTO traffic.hourly_speeds AS h (
+    sensor_id, hour_start, mean_speed_mph, mean_speed_kmh, min_speed_mph,
+    max_speed_mph, observed_readings, filled_readings, missing_readings,
+    duplicated_readings
+)
 SELECT * FROM keyed_hours
 ON CONFLICT (sensor_id, hour_start) DO UPDATE SET
     mean_speed_mph = excluded.mean_speed_mph, mean_speed_kmh = excluded.mean_speed_kmh,
     min_speed_mph = excluded.min_speed_mph, max_speed_mph = excluded.max_speed_mph,
     observed_readings = excluded.observed_readings,
     filled_readings = excluded.filled_readings,
-    missing_readings = excluded.missing_readings
+    missing_readings = excluded.missing_readings,
+    duplicated_readings = excluded.duplicated_readings
 WHERE h IS DISTINCT FROM excluded
 """
 COUNT_ROWS = """
@@ -133,7 +139,7 @@ CREATE TEMP TABLE new_hours (
     sensor_id text, hour_start timestamptz, mean_speed_mph double precision,
     mean_speed_kmh double precision, min_speed_mph double precision,
     max_speed_mph double precision, observed_readings smallint,
-    filled_readings smallint, missing_readings smallint
+    filled_readings smallint, missing_readings smallint, duplicated_readings smallint
 ) ON COMMIT DROP;
 """
 

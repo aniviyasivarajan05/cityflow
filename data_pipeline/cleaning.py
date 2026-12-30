@@ -5,8 +5,10 @@ import numpy as np
 import pandas as pd
 
 from data_pipeline import detection
-from data_pipeline.dataset import INTERVAL_MINUTES
+from data_pipeline.config import Rules
+from data_pipeline.dataset import INTERVAL_MINUTES, TIMEZONE
 from data_pipeline.timezones import to_utc
+from data_pipeline.usability import find_usable_targets, find_usable_windows
 
 # Gaps of up to 15 minutes are filled. Speeds can change completely in a longer time.
 FILL_LIMIT = 3
@@ -33,7 +35,10 @@ class Quality(IntEnum):
 
 @dataclass(frozen=True)
 class CleanData:
-    """Arrays have one row per time in `index` and one column per sensor."""
+    """Arrays have one row per time in `index` and one column per sensor.
+
+    `usable_window` marks the last input reading of each usable window.
+    """
 
     index: pd.DatetimeIndex
     sensor_ids: list[str]
@@ -41,12 +46,15 @@ class CleanData:
     speed: np.ndarray
     issue: np.ndarray
     quality: np.ndarray
-    repeated_day: np.ndarray
+    duplicated: np.ndarray
+    usable_target: np.ndarray
+    usable_window: np.ndarray
+    copied_days: pd.DataFrame
 
 
-def classify(values: np.ndarray) -> np.ndarray:
+def classify(values: np.ndarray, hours: np.ndarray, rules: Rules) -> np.ndarray:
     issue = np.full(values.shape, Issue.none, dtype=np.int8)
-    issue[detection.find_flat(values)] = Issue.flat
+    issue[detection.find_flat(values, hours, rules)] = Issue.flat
     issue[detection.find_out_of_range(values)] = Issue.out_of_range
     issue[values == 0] = Issue.zero
     issue[np.isnan(values)] = Issue.missing
@@ -71,13 +79,14 @@ def fill_short_gaps(values: np.ndarray, issue: np.ndarray) -> np.ndarray:
     return filled
 
 
-def clean(speeds: pd.DataFrame) -> CleanData:
+def get_local_hours(index: pd.DatetimeIndex) -> np.ndarray:
+    return index.tz_convert(TIMEZONE).hour.to_numpy()
+
+
+def clean(speeds: pd.DataFrame, rules: Rules) -> CleanData:
     ordered = speeds.sort_index()
-    local = pd.DatetimeIndex(ordered.index)
-    repeated = pd.DataFrame(
-        detection.find_repeated_days(ordered.to_numpy(), local), index=to_utc(local)
-    )
-    ordered = ordered.set_axis(repeated.index)
+    ordered.index = to_utc(pd.DatetimeIndex(ordered.index))
+    sensor_ids = [str(sensor) for sensor in speeds.columns]
     # Absent times become rows of missing readings.
     index = pd.date_range(
         ordered.index[0],
@@ -86,39 +95,52 @@ def clean(speeds: pd.DataFrame) -> CleanData:
         name="time_utc",
     )
     source = ordered.reindex(index).to_numpy()
-    issue = classify(source)
+    local = index.tz_convert(TIMEZONE).tz_localize(None)
+    copied_days, _ = detection.find_copied_days(source, local, sensor_ids)
+    duplicated = detection.mark_copied_days(copied_days, local, sensor_ids)
+    issue = classify(source, get_local_hours(index), rules)
     accepted = np.where(issue == Issue.none, source, np.nan)
     speed = fill_short_gaps(accepted, issue)
 
     quality = np.full(source.shape, Quality.observed, dtype=np.int8)
     quality[issue != Issue.none] = Quality.filled
     quality[np.isnan(speed)] = Quality.missing
+    targets = find_usable_targets(quality == Quality.observed, duplicated)
     return CleanData(
         index=index,
-        sensor_ids=[str(sensor) for sensor in speeds.columns],
+        sensor_ids=sensor_ids,
         source=source,
         speed=speed,
         issue=issue,
         quality=quality,
-        repeated_day=repeated.reindex(index, fill_value=False).to_numpy(),
+        duplicated=duplicated,
+        usable_target=targets,
+        usable_window=find_usable_windows(
+            targets, duplicated, list(get_split_bounds(len(index)).values()), rules
+        ),
+        copied_days=copied_days,
     )
+
+
+def get_split_bounds(times: int) -> dict[str, tuple[int, int]]:
+    """Return the first row and the row after the last one of each period."""
+    # round() keeps floating-point error from moving a boundary by one reading.
+    train_end = int(round(times * TRAIN_SHARE, 6))
+    validation_end = int(round(times * (TRAIN_SHARE + VALIDATION_SHARE), 6))
+    return {
+        "train": (0, train_end),
+        "validation": (train_end, validation_end),
+        "test": (validation_end, times),
+    }
 
 
 def split(index: pd.DatetimeIndex) -> dict[str, dict[str, str | int]]:
     """Return consecutive training, validation and test periods in time order."""
-    # round() keeps floating-point error from moving a boundary by one reading.
-    train_end = int(round(len(index) * TRAIN_SHARE, 6))
-    validation_end = int(round(len(index) * (TRAIN_SHARE + VALIDATION_SHARE), 6))
-    bounds = {
-        "train": (0, train_end),
-        "validation": (train_end, validation_end),
-        "test": (validation_end, len(index)),
-    }
     return {
         name: {
             "start_utc": index[start].isoformat(),
             "end_utc": index[end - 1].isoformat(),
             "readings_per_sensor": end - start,
         }
-        for name, (start, end) in bounds.items()
+        for name, (start, end) in get_split_bounds(len(index)).items()
     }

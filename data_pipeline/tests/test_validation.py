@@ -5,14 +5,20 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from data_pipeline.config import Rules
 from data_pipeline.dataset import KMH_PER_MPH
 from data_pipeline.errors import PipelineError
 from data_pipeline.sources import RawData
 from data_pipeline.timezones import to_utc
-from data_pipeline.validation import Finding, validate
+from data_pipeline.validation import Finding
+from data_pipeline.validation import validate as validate_with_rules
 
 MakeSpeeds = Callable[[str, int], pd.DataFrame]
 MakeRaw = Callable[[pd.DataFrame], RawData]
+
+
+def validate(raw: RawData) -> list[Finding]:
+    return validate_with_rules(raw, Rules())
 
 
 def by_check(findings: list[Finding]) -> dict[str, Finding]:
@@ -85,7 +91,7 @@ def test_copied_days_are_reported(make_speeds: MakeSpeeds, make_raw: MakeRaw) ->
     speeds = make_speeds("2017-01-02", 3 * 288)
     speeds.iloc[576:, 1] = speeds.iloc[:288, 1].to_numpy()
 
-    details = by_check(validate(make_raw(speeds)))["repeated days"].details
+    details = by_check(validate(make_raw(speeds)))["copied days"].details
 
     assert (details["sensor_days"], details["sensors"]) == (1, 1)
 

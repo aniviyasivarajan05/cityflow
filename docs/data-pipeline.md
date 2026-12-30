@@ -45,7 +45,7 @@ docker compose up -d --wait
 | --- | --- |
 | `download` | Source files in `data/raw/pems-bay/` |
 | `validate` | Findings in `data/processed/pems-bay/validation.json` |
-| `clean` | Cleaned Parquet files and `splits.json` |
+| `clean` | Cleaned Parquet files, `copied-days.csv`, `splits.json` and `cleaning.json` (rules used and comparison of flat limits) |
 | `load` | Tables in the `traffic` schema of PostgreSQL |
 | `report` | `quality-report.md` and `quality-report.json` |
 
@@ -56,6 +56,17 @@ A stage that cannot continue prints the reason and exits with code 1. Every stag
 ```
 
 Everything below `data/` is ignored by Git.
+
+### Settings
+
+These optional variables in `.env` adjust the rules. After a change, run `validate`, `clean`, `load` and `report` again.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PIPELINE_FLAT_LIMIT_HOURS` | 1 | Hours without change after which a reading counts as stuck, from 0.25 to 24 |
+| `PIPELINE_NIGHT_START_HOUR`, `PIPELINE_NIGHT_END_HOUR` | 22, 7 | Local hours between which steady traffic is kept |
+| `PIPELINE_INPUT_READINGS` | 12 | Input readings of a forecast window |
+| `PIPELINE_HORIZON_READINGS` | 12 | Target readings of a forecast window |
 
 ## Download
 
@@ -75,7 +86,7 @@ These problems stop the pipeline:
 - times that do not exist, or exist twice, in the source time zone
 - night speeds that do not fit miles per hour
 
-Unordered timestamps, gaps, empty values, zeros, speeds below 0 or above 100 mph, flat readings, sudden changes and repeated days are reported as warnings.
+Unordered timestamps, gaps, empty values, zeros, speeds below 0 or above 100 mph, flat readings, sudden changes and copied days are reported as warnings.
 
 **Time zone.** The source has local times without a zone. They are read as `America/Los_Angeles` and stored in UTC. On 12 March 2017 clocks went from 02:00 to 03:00. The source has no readings in that hour, so the series is continuous in UTC.
 
@@ -90,7 +101,7 @@ The source files are never changed. These readings are treated as missing:
 | `missing` | No value |
 | `zero` | Exactly 0. Zeros occur at only four times, at 81 to 217 sensors at once and between normal speeds, so they mark lost data and not stopped traffic |
 | `out_of_range` | Below 0 or above 100 mph |
-| `flat` | The value has not changed for more than 12 readings, which is one hour. The first 12 are kept, because the fault cannot be recognised earlier |
+| `flat` | The value has not changed for more than one hour, except in steady night traffic. The first hour is kept, because the fault cannot be recognised earlier |
 
 Gaps of up to three readings (15 minutes) take the last accepted reading before them. Filling uses past values only, so no later information reaches an earlier time. A longer gap stays missing from its first reading. A gap that contains a flat reading also stays missing, since filling it would restore the stuck value.
 
@@ -98,9 +109,45 @@ A short gap can only be told from a long one once it has ended. A live system th
 
 Low speeds and sudden changes are kept, because congestion causes both.
 
-Days that copy an earlier day of the same sensor exactly keep their values and are marked `repeated_day`. They are probably substitutes for lost data. Exclude them when measuring forecast accuracy, since copied days are easy to predict.
-
 **Periods.** `splits.json` divides the times in order, without shuffling: the first 70% for training, the next 10% for validation and the last 20% for testing.
+
+### Flat readings
+
+Limits of 1, 2, 3 and 6 hours were compared. The quality report has the full figures.
+
+| Limit | Over limit | Steady night, kept | Removed | Sensors |
+| --- | --- | --- | --- | --- |
+| 1 h | 80,740 | 28,875 | 51,865 | 154 |
+| 2 h | 58,674 | 14,623 | 44,051 | 128 |
+| 3 h | 48,026 | 8,888 | 39,138 | 117 |
+| 6 h | 29,352 | 1,146 | 28,206 | 103 |
+
+Unchanged periods have two different causes:
+
+- **At night** they fit light traffic. They occur at sensors that often repeat a value at night (typically 46% of night readings), stay within 0.3 mph of the usual night speed of the sensor and rarely coincide with other sensors.
+- **By day** they fit faults. Repeats are uncommon there, the value is 2.9 mph off the usual speed, and 57% of the periods start and end at the same moment as one of another sensor. About 90% of neighbouring readings kept changing meanwhile.
+
+No limit alone separates the two: 6 hours still removes some night traffic and misses daytime faults such as 27.7 mph for almost six hours. The pipeline therefore uses 1 hour and never removes a night reading in free flow (55 mph or more) whose unchanged value began the same night. If the value lasts into the day, readings are removed from the end of the night.
+
+### Copied days
+
+A sensor-day is marked `duplicated` if it copies an earlier day. The earlier day stays unmarked, and all speeds keep their values. A copy is one of these:
+
+- at least 90% of the readings equal those of an earlier day of the same sensor at the same local time. Most copies match exactly. Others differ in a few readings, such as a zero.
+- all readings equal those of an earlier day of another sensor, and the day has more than 12 different speeds. Stuck sensors at the same speed are not copies.
+
+Days with less than 23 hours of readings are not compared. `copied-days.csv` lists every copy with its source and match, and the quality report lists every pair of days with its period.
+
+### Training and scoring
+
+| Column | Rule |
+| --- | --- |
+| `usable_target` | The reading is observed and not duplicated. Only these readings may be predicted, in training, validation and testing |
+| `usable_window` | Marks the last input reading of a window that may be used. No input reading is duplicated, every target is usable, and the window lies in one period |
+
+Models must select their samples with `usable_window`, and `data_pipeline/usability.py` implements the rule for other window lengths. Missing input readings are allowed and must be handled by the model.
+
+The rule applies to each sensor on its own. Copies occur on 174 of 181 days, so leaving out whole days for all sensors would leave almost no data. A model that also reads other sensors must mask their `duplicated` readings.
 
 ## Storage
 
@@ -116,7 +163,8 @@ Days that copy an earlier day of the same sensor exactly keep their values and a
 | `speed_mph`, `speed_kmh` | Cleaned speed, empty if missing |
 | `quality` | `observed`, `filled` or `missing` |
 | `issue` | Why the source value was not accepted, otherwise `none` |
-| `repeated_day` | Whether the day copies an earlier one |
+| `duplicated` | Whether the reading belongs to a day that copies an earlier one |
+| `usable_target`, `usable_window` | See [Training and scoring](#training-and-scoring) |
 
 `sensors.parquet` and `connections.parquet` hold the sensors and their connections.
 
@@ -127,7 +175,7 @@ Days that copy an earlier day of the same sensor exactly keep their values and a
 | `traffic.data_sources` | Source, licence, checksums, time range and `historical` label |
 | `traffic.sensors` | Sensors with PostGIS points (WGS 84) |
 | `traffic.sensor_connections` | Directed connections and their weights |
-| `traffic.hourly_speeds` | Mean, lowest and highest speed per sensor and UTC hour, with the number of observed, filled and missing readings |
+| `traffic.hourly_speeds` | Mean, lowest and highest speed per sensor and UTC hour, with the number of observed, filled, missing and duplicated readings |
 
 An hour without any accepted reading is kept with empty speeds. A load runs in one transaction. It updates rows that differ, adds new ones and removes those that are no longer in the files, so a failed load leaves the previous data in place.
 
@@ -136,7 +184,9 @@ An hour without any accepted reading is kept with empty speeds. A load runs in o
 - The data describes Californian freeways in 2017. It says nothing about roads, vehicles or driving in Thrissur.
 - There are no vehicle counts, occupancy values or incidents.
 - The files give no accuracy or confidence values, and the source does not mark values that were estimated before publication.
-- Six sensors consist almost entirely of days copied from earlier weeks. The quality report lists them in its JSON version.
-- The flat rule can remove genuine readings if traffic keeps exactly the same speed for more than an hour, for example at night.
+- Six sensors consist almost entirely of copied days: 400109, 400804, 400842, 401391, 401908 and 404452. They have no usable windows for validation and testing.
+- Copied days are probably substitutes for lost data, but the source does not say so. The first day of a series is not marked, although it may be a substitute as well. In the first week of January, 174 sensor-days equal another sensor on the same day. They are reported and not marked, because neither is a later copy.
+- Thirteen sensor-days match an earlier day in 60% to 90% of their readings. They are partial copies and are not marked.
+- The flat rule can remove genuine daytime readings if the speed stays exactly the same for more than an hour. In the other direction, 8,166 kept night readings belong to unchanged periods that last into the day, so some may be faulty.
 - Connection weights express closeness by road, from 0 to 1. They are not distances, and connections below about 0.1 are absent from the source.
 - Hourly means weigh each reading equally, because there are no counts to weigh them by.

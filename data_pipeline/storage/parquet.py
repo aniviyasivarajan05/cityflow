@@ -1,6 +1,7 @@
 import json
 import shutil
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -59,7 +60,9 @@ def build_table(data: CleanData, rows: np.ndarray) -> pa.Table:
             "issue": to_dictionary(
                 flatten(data.issue), [issue.name for issue in Issue]
             ),
-            "repeated_day": pa.array(flatten(data.repeated_day)),
+            "duplicated": pa.array(flatten(data.duplicated)),
+            "usable_target": pa.array(flatten(data.usable_target)),
+            "usable_window": pa.array(flatten(data.usable_window)),
         }
     )
 
@@ -107,12 +110,18 @@ def build_connections(raw: RawData) -> pd.DataFrame:
 
 
 def write_dataset(
-    raw: RawData, data: CleanData, splits: dict[str, dict[str, str | int]], paths: Paths
+    raw: RawData,
+    data: CleanData,
+    splits: dict[str, dict[str, str | int]],
+    review: dict[str, Any],
+    paths: Paths,
 ) -> int:
     paths.processed.mkdir(parents=True, exist_ok=True)
     build_sensors(raw).to_parquet(paths.sensors, index=False)
     build_connections(raw).to_parquet(paths.connections, index=False)
-    paths.splits.write_text(json.dumps(splits, indent=2) + "\n", encoding="utf-8")
+    data.copied_days.to_csv(paths.copied_days, index=False, lineterminator="\n")
+    for path, content in ((paths.splits, splits), (paths.cleaning, review)):
+        path.write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")
     return write_readings(data, paths.readings)
 
 
@@ -130,7 +139,9 @@ def aggregate_hours(file: Path) -> pa.Table:
     """
     # Reading the file itself avoids the partition column that pandas would infer.
     with pq.ParquetFile(file) as parquet:
-        table = parquet.read(columns=["sensor_id", "time_utc", "speed_mph", "quality"])
+        table = parquet.read(
+            columns=["sensor_id", "time_utc", "speed_mph", "quality", "duplicated"]
+        )
     quality = table["quality"].cast(pa.string())
     # PyArrow rounds and prints times with a zone very slowly, so UTC is left implicit.
     time = table["time_utc"].cast(pa.timestamp("us"))
@@ -138,6 +149,7 @@ def aggregate_hours(file: Path) -> pa.Table:
         "sensor_id": table["sensor_id"].cast(pa.string()),
         "hour_start": pc.floor_temporal(time, unit="hour"),
         "speed_mph": table["speed_mph"],
+        "duplicated": table["duplicated"].cast(pa.int16()),
     }
     for name in Quality:
         columns[name.name] = pc.equal(quality, name.name).cast(pa.int16())
@@ -150,6 +162,7 @@ def aggregate_hours(file: Path) -> pa.Table:
                 ("speed_mph", "min"),
                 ("speed_mph", "max"),
                 *((name.name, "sum") for name in Quality),
+                ("duplicated", "sum"),
             ]
         )
     )
@@ -165,5 +178,6 @@ def aggregate_hours(file: Path) -> pa.Table:
             "observed_readings": hours["observed_sum"],
             "filled_readings": hours["filled_sum"],
             "missing_readings": hours["missing_sum"],
+            "duplicated_readings": hours["duplicated_sum"],
         }
     )

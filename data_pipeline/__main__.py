@@ -2,13 +2,15 @@ import argparse
 import logging
 import sys
 from collections.abc import Callable
+from dataclasses import asdict
 
 from data_pipeline import reporting
-from data_pipeline.cleaning import clean, split
-from data_pipeline.config import Paths
+from data_pipeline.cleaning import clean, get_local_hours, split
+from data_pipeline.config import Paths, read_rules
 from data_pipeline.dataset import FILES
 from data_pipeline.download import download
 from data_pipeline.errors import PipelineError
+from data_pipeline.flat_review import review_flat_readings
 from data_pipeline.sources import read_raw
 from data_pipeline.storage.parquet import write_dataset
 from data_pipeline.storage.postgres import load
@@ -22,7 +24,7 @@ def run_download(paths: Paths) -> None:
 
 
 def run_validate(paths: Paths) -> None:
-    findings = validate(read_raw(paths.raw))
+    findings = validate(read_raw(paths.raw), read_rules())
     write_findings(findings, paths.validation)
     for finding in findings:
         level = logging.WARNING if finding.level == "warning" else logging.INFO
@@ -30,11 +32,18 @@ def run_validate(paths: Paths) -> None:
 
 
 def run_clean(paths: Paths) -> None:
+    rules = read_rules()
     raw = read_raw(paths.raw)
     # Cleaning relies on these conditions, so it never starts from unusable data.
-    validate(raw)
-    data = clean(raw.speeds)
-    rows = write_dataset(raw, data, split(data.index), paths)
+    validate(raw, rules)
+    data = clean(raw.speeds, rules)
+    review = {
+        "rules": asdict(rules),
+        "flat_readings": review_flat_readings(
+            data.source, get_local_hours(data.index), raw.connection_weights, rules
+        ),
+    }
+    rows = write_dataset(raw, data, split(data.index), review, paths)
     logger.info("%d readings written to %s", rows, paths.readings)
 
 

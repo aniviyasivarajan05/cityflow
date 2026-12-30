@@ -3,10 +3,16 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 
-from data_pipeline.cleaning import FILL_LIMIT, Issue, Quality, clean, split
-from data_pipeline.detection import FLAT_LIMIT
+from data_pipeline.cleaning import FILL_LIMIT, CleanData, Issue, Quality, split
+from data_pipeline.cleaning import clean as clean_with_rules
+from data_pipeline.config import Rules
 
 MakeSpeeds = Callable[[str, int], pd.DataFrame]
+FLAT_LIMIT = Rules().flat_limit_readings
+
+
+def clean(speeds: pd.DataFrame, rules: Rules = Rules()) -> CleanData:
+    return clean_with_rules(speeds, rules)
 
 
 def test_short_gap_takes_the_previous_reading(make_speeds: MakeSpeeds) -> None:
@@ -78,7 +84,7 @@ def test_absent_times_become_missing_rows(make_speeds: MakeSpeeds) -> None:
 
 
 def test_stuck_value_is_dropped_after_an_hour(make_speeds: MakeSpeeds) -> None:
-    speeds = make_speeds("2017-01-02", 48)
+    speeds = make_speeds("2017-01-02 10:00", 48)
     speeds.iloc[10 : 11 + FLAT_LIMIT, 0] = 65
 
     data = clean(speeds)
@@ -106,9 +112,56 @@ def test_copied_day_is_marked_but_kept(make_speeds: MakeSpeeds) -> None:
 
     data = clean(speeds)
 
-    assert data.repeated_day[288:, 1].all()
-    assert data.repeated_day.sum() == 288
+    assert data.duplicated[288:, 1].all()
+    assert data.duplicated.sum() == 288
     np.testing.assert_array_equal(data.speed, speeds.to_numpy())
+
+
+def test_flat_limit_is_configurable(make_speeds: MakeSpeeds) -> None:
+    speeds = make_speeds("2017-01-02 10:00", 60)
+    speeds.iloc[10:40, 0] = 65
+
+    removed = {
+        hours: int((clean(speeds, Rules(flat_limit_hours=hours)).issue != 0).sum())
+        for hours in (1, 2, 3)
+    }
+
+    assert removed == {1: 18, 2: 6, 3: 0}
+
+
+def test_steady_night_traffic_is_kept(make_speeds: MakeSpeeds) -> None:
+    speeds = make_speeds("2017-01-02 18:00", 288)
+    night = slice(60, 144)  # 23:00 to 06:00
+    speeds.iloc[night, 0] = 65
+    speeds.iloc[night, 1] = 30
+
+    data = clean(speeds)
+
+    assert (data.quality[night, 0] == Quality.observed).all()
+    # An unchanged low speed is not free flow, so it is treated as a fault.
+    assert (data.issue[night, 1][FLAT_LIMIT:] == Issue.flat).all()
+
+
+def test_value_stuck_since_the_day_is_removed_at_night(make_speeds: MakeSpeeds) -> None:
+    speeds = make_speeds("2017-01-02 18:00", 288)
+    speeds.iloc[36:100, 0] = 65  # From 21:00, before the night begins
+
+    data = clean(speeds)
+
+    assert (data.issue[36 + FLAT_LIMIT : 100, 0] == Issue.flat).all()
+
+
+def test_night_value_that_lasts_into_the_day_is_removed_from_morning(
+    make_speeds: MakeSpeeds,
+) -> None:
+    speeds = make_speeds("2017-01-02 18:00", 288)
+    speeds.iloc[84:200, 0] = 65  # From 01:00
+
+    data = clean(speeds)
+
+    morning = 13 * 12
+    assert (data.issue[84:morning, 0] == Issue.none).all()
+    assert (data.issue[morning:200, 0] == Issue.flat).all()
 
 
 def test_splits_follow_each_other_without_overlap() -> None:

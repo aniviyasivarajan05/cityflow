@@ -1,8 +1,11 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from data_pipeline.dataset import READINGS_PER_HOUR
+from data_pipeline.errors import PipelineError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -17,6 +20,47 @@ class DatabaseSettings(BaseSettings):
     postgres_db: str = "cityflow"
     postgres_user: str = "cityflow"
     postgres_password: SecretStr = SecretStr("")
+
+
+class RuleSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=PROJECT_ROOT / ".env",
+        env_file_encoding="utf-8",
+        env_prefix="PIPELINE_",
+        extra="ignore",
+    )
+
+    flat_limit_hours: float = Field(1, ge=0.25, le=24)
+    night_start_hour: int = Field(22, ge=0, le=23)
+    night_end_hour: int = Field(7, ge=0, le=23)
+    input_readings: int = Field(12, ge=1)
+    horizon_readings: int = Field(12, ge=1)
+
+
+@dataclass(frozen=True)
+class Rules:
+    """The adjustable limits. docs/data-pipeline.md gives the reasons for the defaults."""
+
+    flat_limit_hours: float = 1
+    night_start_hour: int = 22
+    night_end_hour: int = 7
+    input_readings: int = 12
+    horizon_readings: int = 12
+
+    @property
+    def flat_limit_readings(self) -> int:
+        return round(self.flat_limit_hours * READINGS_PER_HOUR)
+
+
+def read_rules() -> Rules:
+    try:
+        return Rules(**RuleSettings().model_dump())
+    except ValidationError as exc:
+        problems = "; ".join(
+            f"PIPELINE_{'_'.join(map(str, error['loc'])).upper()}: {error['msg']}"
+            for error in exc.errors()
+        )
+        raise PipelineError(f"The settings are not valid. {problems}") from exc
 
 
 @dataclass(frozen=True)
@@ -48,6 +92,14 @@ class Paths:
     @property
     def splits(self) -> Path:
         return self.processed / "splits.json"
+
+    @property
+    def cleaning(self) -> Path:
+        return self.processed / "cleaning.json"
+
+    @property
+    def copied_days(self) -> Path:
+        return self.processed / "copied-days.csv"
 
     @property
     def validation(self) -> Path:
