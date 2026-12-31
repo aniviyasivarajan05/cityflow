@@ -116,11 +116,11 @@ Averages over completed trips alone can hide the damage of a closure. Travel tim
 
 **Figures.** Travel time includes the wait to enter the road. Delay is the time lost against free driving, without stops on purpose. The queue length adds up the queues of all lanes, averaged over the window. Queues at a junction include those at crossings on the roads that lead to it. Stuck vehicles that SUMO moved on (teleported) are counted for the whole run.
 
-**Random variation.** Each figure has the standard deviation between the seeds. The differences by seed are compared with zero in a paired t-test at 95%. A difference that does not pass is called too small to tell from random variation. With three seeds only marked differences pass, so this does not prove that there is no effect. With hundreds of roads, a few pass by chance, as the control shows. Lists of roads contain only differences that pass and at least 10 vehicles in the window. A named road appears once, with its most affected segment.
+**Random variation.** Each figure has the standard deviation between the seeds. The differences by seed are compared with zero in a paired t-test at 95%. A difference that does not pass is called not clear with 3 repetitions. It can be large and still not pass if it varies much between the seeds, so this does not prove that there is no effect. With hundreds of roads, a few pass by chance, as the control shows. Lists of roads contain only differences that pass and at least 10 vehicles in the window. A named road appears once, with its most affected segment. Junctions are listed in two groups, up to ten clear increases of the average queue first and then up to ten that are not clear, each of at least 1 m. The stored examples were compared before this rule and hold only the ten largest increases of both kinds, so smaller clear ones may be missing there.
 
 ## Results of the examples
 
-Averages of three seeds ± standard deviation between them, for trips from 17:00 to 18:00. Bold differences are clear, the others are too small to tell from random variation:
+Averages of three seeds ± standard deviation between them, for trips from 17:00 to 18:00. Bold differences are clear, the others are not clear with 3 repetitions:
 
 | | One road, Standard | One road, Busy centre | Full Round, Standard | Full Round, Busy centre |
 | --- | --- | --- | --- | --- |
@@ -142,8 +142,40 @@ In the simulation:
 
 - **The damage appears in the trips that fail.** With the full Round closed, about 800 more trips are not completed at either level. Most start or end on a closed or isolated road. The average travel time of the other trips does not change clearly, so it would hide this.
 - **Detours are longer in three of the four cases.** At the standard level, they add about 140 m to a trip with the full Round closed and 36 m with one road closed. At "Busy centre" with the full Round closed, the increase is not clear.
-- **Traffic moves to smaller roads around the centre.** With the full Round closed, Kunnath Mana Lane goes from 509 to 1,264 vehicles an hour at the standard level, and from 740 to 1,678 at "Busy centre". Whether these lanes could carry that in reality is not known.
+- **Traffic moves to smaller roads around the centre.** With the full Round closed, Kunnath Mana Lane goes from 509 to 1,264 vehicles an hour at the standard level, and from 740 to 1,678 at "Busy centre". Whether these lanes could carry that in reality is not known, see [below](#roads-that-gain-the-most-traffic).
 - **"Busy centre" varies more.** About 160 trips are unfinished even without a closure, and the spread between the seeds is large. With this spread, a change of travel time would have to exceed about 70 to 90 seconds to pass the test.
+
+### Roads that gain the most traffic
+
+The ten entries with the largest clear increase, with the full Round closed at "Busy centre", in vehicles an hour for both directions together:
+
+| Road, segment length | Class | Vehicles an hour, without → with | Change | Direction | Lanes in the simulation | Width of a lane | Buses and trucks |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Kunnath Mana Lane, 156 m | Tertiary | 740 → 1,678 | +938 ± 45 | Two-way (assumed) | 1 each way (assumed) | 3.5 m | Yes |
+| Mannath Lane, 60 m | Tertiary | 533 → 1,387 | +854 ± 34 | Two-way (assumed) | 1 each way (assumed) | 3.5 m | Yes |
+| St. Mary's College Road, 78 m | Tertiary | 271 → 993 | +722 ± 106 | Two-way (assumed) | 1 each way (assumed) | 3.5 m | Yes |
+| Paliyam Road, 95 m | Unclassified | 318 → 1,039 | +721 ± 24 | Two-way (assumed) | 1 each way (assumed) | 3.5 m | Yes |
+| Thekkemadam Road, 55 m | Residential | 157 → 831 | +674 ± 49 | Two-way (assumed) | 1 each way (assumed) | 1.75 m | No |
+| Ikkanda Varrier Road, 207 m | Primary | 686 → 1,348 | +662 ± 108 | One-way (mapped) | 4 (mapped) | 3.5 m | Yes |
+| Unnamed roundabout, 2 m | Primary | 491 → 1,092 | +601 ± 52 | One-way (mapped) | 2 (assumed) | 3.5 m | Yes |
+| Unnamed roundabout, 9 m | Primary | 483 → 1,080 | +598 ± 46 | One-way (mapped) | 2 (assumed) | 3.5 m | Yes |
+| Ikkanda Warrier Road, 117 m | Primary | 473 → 1,070 | +597 ± 45 | One-way (mapped) | 4 (mapped) | 3.5 m | Yes |
+| Mahakavi Vyloppilli Sreedhara Menon Road, 70 m | Residential | 197 → 741 | +544 ± 23 | Two-way (assumed) | 1 each way (assumed) | 1.75 m | No |
+
+Direction, lanes and vehicles are the same in the stored road network and in the simulation. What is mapped and what is assumed:
+
+- **Width.** None of these roads has a width in OpenStreetMap, nor has any other road of the study area. The simulation uses 3.5 m for each lane, from a survey of two main roads in 2004. A two-way road with one lane in total has 1.75 m for each direction.
+- **Lanes.** Mapped only on Ikkanda Varrier Road and Ikkanda Warrier Road. All others follow the [assumptions by road class](road-network.md), as do 83% of the road length of the study area.
+- **Direction.** One-way traffic is mapped on Ikkanda Varrier Road, Ikkanda Warrier Road and the roundabout. The other roads have no direction in the source and count as two-way.
+- **Vehicles.** No limits for vehicle types are mapped. Buses and trucks are allowed on all roads except residential ones, which is an assumption. That includes Kunnath Mana Lane, Mannath Lane and Paliyam Road.
+- **Speed.** Assumed by road class on all of them.
+
+These roads may therefore carry more traffic in the simulation than in reality:
+
+- Kunnath Mana Lane, Mannath Lane, St. Mary's College Road and Paliyam Road are simulated as two full lanes with 7 m in total. If they are narrower, vehicles that meet would have to slow down or wait.
+- On Thekkemadam Road and Mahakavi Vyloppilli Sreedhara Menon Road, both directions share 3.5 m, but vehicles that meet do not hinder each other in the simulation.
+- Side streets have no parked vehicles, people crossing or stops at the kerb.
+- Both carriageways of Ikkanda Varrier Road and Ikkanda Warrier Road are one-way with `lanes=4`, `lanes:forward=2` and `lanes:backward=2`. The four lanes probably count both carriageways, but the simulation uses four on each. This applies to 13 one-way carriageways with 4.6 km in the study area.
 
 **Computing time** on a laptop with 8 cores (AMD Ryzen 7 7840U), for a window of one hour with three seeds:
 
@@ -187,7 +219,7 @@ Results are in the tables `scenarios`, `scenario_segments` and `twin_settings` o
 
 | Endpoint | Response |
 | --- | --- |
-| `GET /api/v1/digital-twin/info` | Demand levels with their measured computing time, limits and method |
+| `GET /api/v1/digital-twin/info` | Release of SUMO (`program`), identifier of the roads and settings (`version`), demand levels with their measured computing time, limits and method |
 | `GET /api/v1/digital-twin/roads` | Roads that can be closed, with their directions |
 | `GET /api/v1/digital-twin/scenarios` | The latest 50 scenarios and the state of the worker |
 | `POST /api/v1/digital-twin/scenarios` | 201 for a new scenario, 200 for an identical one, 422 with an explanation, 409 if too many wait, 503 without Redis |
@@ -206,4 +238,5 @@ The API has no user accounts. Anyone who can reach it can start and cancel simul
 - Traffic does not leave the study area, so detours over the bypass and queues beyond the edge are missing.
 - There are no signs, diversions, traffic police or changed signals, and drivers do not adapt over several days.
 - During a festival, fewer or other trips would be made. The example keeps the usual demand of a weekday.
-- Three seeds show large effects only.
+- Narrow roads may carry more traffic than in reality. Widths and most numbers of lanes are assumed, vehicles that meet do not slow each other down, and side streets have no roadside activity. Detours through them may therefore look easier than they would be.
+- Three seeds show large and steady effects only.

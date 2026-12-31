@@ -45,7 +45,7 @@ export function TopBar() {
   const pathname = usePathname();
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center border-b border-line bg-white px-4">
+    <header className="sticky top-0 z-30 flex h-14 items-center border-b border-line bg-white px-4">
       <p className="flex items-center gap-2 text-base font-semibold lg:w-44">
         <LogoMark />
         <span className="max-sm:sr-only">CityFlow</span>

@@ -19,6 +19,7 @@ from test_network import fill as fill_network
 BASE = "/api/v1/digital-twin"
 SHA256 = "abcdef0123456789"
 SETTINGS = {
+    "program": "Eclipse SUMO 1.29.0",
     "limits": {
         "most_closed_roads": 2,
         "shortest_closure_minutes": 15,
@@ -184,6 +185,8 @@ def finish(database: Settings, number: str) -> None:
 def test_info_describes_levels_and_limits(api: TestClient, database: Settings) -> None:
     info = api.get(f"{BASE}/info").json()
     assert info["kind"] == "simulated"
+    assert info["program"] == "Eclipse SUMO 1.29.0"
+    assert info["version"] == "v1"
     assert [level["label"] for level in info["levels"]] == ["Standard", "Busy centre"]
     assert info["seeds"] == 3
     assert info["limits"]["most_closed_roads"] == 2
@@ -193,6 +196,17 @@ def test_info_describes_levels_and_limits(api: TestClient, database: Settings) -
     finish(database, create(api)["scenario"]["id"])
     info = api.get(f"{BASE}/info").json()
     assert info["levels"][0]["seconds_per_minute"] == 3.0
+
+
+def test_info_works_with_settings_that_name_no_program(
+    api: TestClient, database: Settings
+) -> None:
+    change = "UPDATE simulation.twin_settings SET settings = "
+    execute(database, change + "settings - 'program'")
+    try:
+        assert api.get(f"{BASE}/info").json()["program"] is None
+    finally:
+        execute(database, change + "$1", json.dumps(SETTINGS))
 
 
 def test_roads_name_their_directions(api: TestClient) -> None:

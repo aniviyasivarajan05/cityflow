@@ -108,8 +108,8 @@ export function SourceFooter({ info }: { info: SimulationInfo }) {
         <ExternalLink href="https://openfreemap.org">OpenFreeMap</ExternalLink>, ©{" "}
         <ExternalLink href="https://www.openmaptiles.org/">OpenMapTiles</ExternalLink>.
         Simulated with{" "}
-        <ExternalLink href="https://eclipse.dev/sumo/">{info.program}</ExternalLink>,
-        version {info.version}.
+        <ExternalLink href="https://eclipse.dev/sumo/">{info.program}</ExternalLink>.
+        Identifier of the simulated roads and settings: {info.version}.
       </p>
       <p>
         Congested means slower than {formatPercent(info.congestion_ratio)} of free flow.

@@ -66,8 +66,11 @@ class SimulationInfo(BaseModel):
     """Description of the simulated weekday. Nothing in it is a measurement."""
 
     kind: Literal["simulated"] = "simulated"
-    program: str
-    version: str = Field(description="Changes with the roads and the assumptions")
+    program: str = Field(description="Name and release of the simulation program")
+    version: str = Field(
+        description="Identifies the roads, the assumptions and the program behind the results. "
+        "Not the release of the program"
+    )
     loaded_at: datetime
     network_data_date: datetime
     first_time: str

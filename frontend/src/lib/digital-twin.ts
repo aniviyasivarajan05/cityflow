@@ -21,6 +21,9 @@ export interface DemandLevel {
 }
 
 export interface TwinInfo {
+  /** Name and release of the simulation program. Null until the settings are stored again. */
+  program: string | null;
+  /** Identifies the roads, the settings and the program behind the results. */
   version: string;
   network_data_date: string;
   limits: {

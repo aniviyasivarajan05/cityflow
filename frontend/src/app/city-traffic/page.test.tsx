@@ -213,4 +213,8 @@ test("names problems, assumptions, sources and licences", async () => {
   const source = assumptions.getByRole<HTMLAnchorElement>("link", { name: "Mix report" });
   expect(source.href).toBe("https://source.test/mix");
   expect(screen.getByRole("link", { name: "© OpenStreetMap contributors" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Eclipse SUMO 1\.29\.0/ })).toBeTruthy();
+  expect(
+    screen.getByText(/Identifier of the simulated roads and settings: abc123\./),
+  ).toBeTruthy();
 });

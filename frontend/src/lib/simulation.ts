@@ -38,6 +38,7 @@ export interface NetworkInterval {
 
 export interface SimulationInfo {
   program: string;
+  /** Identifies the roads, the assumptions and the program behind the results. */
   version: string;
   network_data_date: string;
   interval_minutes: number;

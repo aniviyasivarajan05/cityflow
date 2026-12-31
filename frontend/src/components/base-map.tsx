@@ -116,7 +116,9 @@ export function BaseMap({
   }
 
   return (
-    <div ref={frame} className="relative flex-1 bg-white">
+    // Isolated, because MapLibre gives its message about zooming a very high z-index, which
+    // would otherwise cover the page header.
+    <div ref={frame} className="relative isolate flex-1 bg-white">
       {/* Positioned by a wrapper because MapLibre sets `position` on its container. */}
       <div className="absolute inset-0" inert={!map}>
         <div ref={container} className="h-full w-full" />

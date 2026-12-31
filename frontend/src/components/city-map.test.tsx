@@ -66,6 +66,12 @@ test("centres on the city and removes the loading message once a tile arrives", 
   expect(maps[0].remove).toHaveBeenCalled();
 });
 
+test("keeps the layers of the map below the page header", async () => {
+  const { container } = await renderMap();
+  // MapLibre gives its layers a z-index of up to 99999, which must not leave the map.
+  expect(container.querySelector(".isolate [inert]")).toBeTruthy();
+});
+
 test("shows a fallback when the style fails and creates a new map on retry", async () => {
   await renderMap();
 

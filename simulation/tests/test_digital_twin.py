@@ -32,6 +32,7 @@ from simulation.comparison import (
     compare_runs,
     describe_difference,
     judge_trips,
+    pick_junctions,
     read_journeys,
 )
 from simulation.errors import RunCancelledError, SimulationError
@@ -51,7 +52,7 @@ from simulation.scenarios import (
     read_settings,
 )
 from simulation.stages import Workflow
-from simulation.sumo import run_program
+from simulation.sumo import get_version, run_program
 from simulation.twin_storage import COLUMNS, ScenarioStore
 from simulation.worker import LOCK_NUMBER, QUEUE_KEY, RUNS_SHARE, WORKER_KEY, Job, Worker
 from test_workflow import fill_network
@@ -461,6 +462,18 @@ def test_a_difference_must_exceed_the_variation() -> None:
     }
 
 
+def test_clear_queues_are_listed_before_uncertain_ones() -> None:
+    def create(number: int, metres: float, clear: bool) -> dict[str, Any]:
+        return {"junction_id": number, "change": {"mean": metres, "sd": 1.0}, "clear": clear}
+
+    uncertain = [create(number, 100.0 + number, False) for number in range(12)]
+    others = [create(20, 3.0, True), create(21, 5.0, True), create(22, 0.4, True)]
+    listed = [row["junction_id"] for row in pick_junctions([*uncertain, *others])]
+    # Ten larger uncertain increases do not push out the clear ones.
+    assert listed == [21, 20, *range(11, 1, -1)]
+    assert pick_junctions([create(1, -4.0, True)]) == []
+
+
 def test_a_finished_baseline_is_used_again(
     finished: tuple, runner: ScenarioRunner, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -634,6 +647,8 @@ def test_settings_and_examples_are_stored_once(
     store: ScenarioStore, runner: ScenarioRunner
 ) -> None:
     assert store.save_settings(runner) == 0
+    settings = store.execute("SELECT settings FROM simulation.twin_settings")[0][0]
+    assert settings["program"] == f"Eclipse SUMO {get_version()}"
     assert store.add_examples(runner) == 2
     assert store.add_examples(runner) == 0
     assert len(store.list_queued()) == 2

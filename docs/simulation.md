@@ -4,7 +4,7 @@ CityFlow simulates a weekday in central Thrissur from 06:00 to 22:00 with [Eclip
 
 **The results are not measurements.** There are no traffic counts for the city, so the number of vehicles, their times and their routes are assumptions. The simulation shows how traffic could spread over the roads if the assumptions held. Some assumptions were adjusted to one speed survey from 2004, which is not a calibration. The results must not be used for travel decisions, traffic planning or safety assessments.
 
-The figures on this page belong to version `1b9a24d03d77` of the simulation and to OpenStreetMap data from 31 December 2026.
+The figures on this page belong to the roads and assumptions with the identifier `1b9a24d03d77`, to Eclipse SUMO 1.29.0 and to OpenStreetMap data from 31 December 2026.
 
 ## Commands
 
@@ -338,6 +338,7 @@ The results belong to one road network. After another one is loaded, the API ret
 - Road works, weather, events and police control are missing.
 - Traffic that would drive around the area is not modelled, and routes outside it are unknown.
 - Most lane counts and speeds are assumptions of the [road network](road-network.md).
+- On 13 one-way carriageways (4.6 km) with four mapped lanes, the tags split them into two for each direction. All four are used in the one permitted direction, so these roads may have too many lanes. Ikkanda Varrier Road and part of Shornur Road are among them.
 - Drivers keep to lanes more than in real mixed traffic, and vehicles in opposite directions never hinder each other.
 - One weekday is simulated. Weekends, holidays and festivals differ.
 

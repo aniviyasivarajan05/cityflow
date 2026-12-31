@@ -6,6 +6,7 @@ import {
   formatWhole,
   type Difference,
   type FigureName,
+  type JunctionQueue,
   type Outcome,
   type ScenarioResults,
   type TwinInfo,
@@ -18,10 +19,13 @@ import { formatSpread, getRoadLabel, type Spread } from "@/lib/simulation";
 const cell = "px-1.5 py-1.5 text-right align-top sm:px-2 last:pr-4";
 const rowHeader = "py-1.5 pr-1 pl-4 text-left align-top font-medium";
 
-export function assess({ clear, change }: Difference): string {
+const describeUnclear = (seeds: number) =>
+  `Not clear with ${seeds} ${seeds === 1 ? "repetition" : "repetitions"}`;
+
+export function assess({ clear, change, seeds }: Difference): string {
   if (change.mean === null) return "Not available";
   if (clear) return change.mean > 0 ? "Clear increase" : "Clear decrease";
-  return change.mean === 0 ? "No difference" : "Too small to tell from random variation";
+  return change.mean === 0 ? "No difference" : describeUnclear(seeds);
 }
 
 function formatChangeSpread({ mean, sd }: Spread, format: (value: number) => string) {
@@ -46,7 +50,7 @@ function DifferenceTable({ caption, children }: { caption: string; children: Rea
             ))}
           </tr>
         </thead>
-        <tbody>{children}</tbody>
+        {children}
       </table>
     </div>
   );
@@ -56,10 +60,13 @@ interface DifferenceRowProps {
   label: ReactNode;
   note?: string;
   value: Difference;
+  /** False if a heading above the row says whether the difference is clear. */
+  assessed?: boolean;
   format?: (value: number) => string;
 }
 
-function DifferenceRow({ label, note, value, format = formatWhole }: DifferenceRowProps) {
+function DifferenceRow(props: DifferenceRowProps) {
+  const { label, note, value, assessed = true, format = formatWhole } = props;
   return (
     <tr className="border-b border-line last:border-b-0">
       <th scope="row" className={rowHeader}>
@@ -69,8 +76,10 @@ function DifferenceRow({ label, note, value, format = formatWhole }: DifferenceR
       <td className={`${cell} sm:whitespace-nowrap`}>{formatSpread(value.before, format)}</td>
       <td className={`${cell} sm:whitespace-nowrap`}>{formatSpread(value.after, format)}</td>
       <td className={cell}>
-        <span className="font-semibold">{formatChangeSpread(value.change, format)}</span>
-        <span className="block text-xs text-ink-muted">{assess(value)}</span>
+        <span className="font-semibold sm:whitespace-nowrap">
+          {formatChangeSpread(value.change, format)}
+        </span>
+        {assessed && <span className="block text-xs text-ink-muted">{assess(value)}</span>}
       </td>
     </tr>
   );
@@ -103,14 +112,17 @@ export function FiguresPanel({ results }: { results: ScenarioResults }) {
   return (
     <Panel title="Key figures" aside={<SimulatedLabel />}>
       <DifferenceTable caption="Key figures without and with the closure">
-        {FIGURES.map(({ key, label, note }) => (
-          <DifferenceRow key={key} label={label} note={note} value={figures[key]} />
-        ))}
+        <tbody>
+          {FIGURES.map(({ key, label, note }) => (
+            <DifferenceRow key={key} label={label} note={note} value={figures[key]} />
+          ))}
+        </tbody>
       </DifferenceTable>
       <p className="border-t border-line px-4 py-2 text-xs text-ink-muted">
         Average of {results.seeds.length} repetitions ± one standard deviation between them. A
         difference counts as clear if a paired t-test with 95% confidence separates it from
-        random variation. With so few repetitions, only marked differences are clear.
+        random variation. With so few repetitions, even a large difference can stay unclear if
+        it varies much between them.
       </p>
     </Panel>
   );
@@ -121,15 +133,17 @@ export function OutcomesPanel({ results, info }: { results: ScenarioResults; inf
   return (
     <Panel title="What happened to the trips" aside={<SimulatedLabel />}>
       <DifferenceTable caption="Outcome of the trips without and with the closure">
-        <DifferenceRow label="Trips that should start" value={trips} />
-        {OUTCOMES.map(({ key, label }) => (
-          <DifferenceRow key={key} label={label} value={outcomes[key]} />
-        ))}
-        <DifferenceRow
-          label="Stuck vehicles moved on"
-          note="Whole run. SUMO moves a vehicle that cannot continue"
-          value={problems.teleported}
-        />
+        <tbody>
+          <DifferenceRow label="Trips that should start" value={trips} />
+          {OUTCOMES.map(({ key, label }) => (
+            <DifferenceRow key={key} label={label} value={outcomes[key]} />
+          ))}
+          <DifferenceRow
+            label="Stuck vehicles moved on"
+            note="Whole run. SUMO moves a vehicle that cannot continue"
+            value={problems.teleported}
+          />
+        </tbody>
       </DifferenceTable>
       <p className="border-t border-line px-4 py-2 text-xs text-ink-muted">
         Both runs contain the same trips. Trips have {info.clearing_minutes} minutes after the
@@ -143,6 +157,7 @@ export function OutcomesPanel({ results, info }: { results: ScenarioResults; inf
 interface RoadChangesProps {
   title: string;
   empty: string;
+  note?: string;
   ids: number[];
   results: ScenarioResults;
   roads: Map<number, TwinRoad>;
@@ -151,7 +166,7 @@ interface RoadChangesProps {
 }
 
 export function RoadChanges(props: RoadChangesProps) {
-  const { title, empty, ids, results, roads, hours, onShow } = props;
+  const { title, empty, note, ids, results, roads, hours, onShow } = props;
   const changes = new Map(results.segments.map((row) => [row.id, row]));
   const rows = ids.flatMap((id) => {
     const [road, change] = [roads.get(id), changes.get(id)];
@@ -212,25 +227,59 @@ export function RoadChanges(props: RoadChangesProps) {
           </table>
         </div>
       )}
+      {note && rows.length > 0 && (
+        <p className="border-t border-line px-4 py-2 text-xs text-ink-muted">{note}</p>
+      )}
     </Panel>
   );
 }
 
+function JunctionGroup({ title, junctions }: { title: string; junctions: JunctionQueue[] }) {
+  return (
+    <tbody className="border-b border-line last:border-b-0">
+      <tr className="border-b border-line bg-page">
+        <th scope="rowgroup" colSpan={4} className="px-4 py-1.5 text-left text-xs font-semibold">
+          {title}
+        </th>
+      </tr>
+      {junctions.map((junction) => (
+        <DifferenceRow
+          key={junction.junction_id}
+          label={junction.roads.length > 0 ? junction.roads.join(", ") : "Unnamed roads"}
+          value={junction}
+          assessed={false}
+          format={formatDecimal}
+        />
+      ))}
+      {junctions.length === 0 && (
+        <tr>
+          <td colSpan={4} className="px-4 py-2 text-ink-muted">
+            None
+          </td>
+        </tr>
+      )}
+    </tbody>
+  );
+}
+
 export function JunctionsPanel({ results }: { results: ScenarioResults }) {
+  const junctions = results.junctions.toSorted(
+    (a, b) => (b.change.mean ?? 0) - (a.change.mean ?? 0),
+  );
   return (
     <Panel title="Junctions with the largest increase in queues" aside={<SimulatedLabel />}>
       {results.junctions.length === 0 ? (
         <p className="p-4 text-ink-muted">No junction has a longer queue with the closure.</p>
       ) : (
         <DifferenceTable caption="Average queue in metres on all roads that lead to a junction">
-          {results.junctions.map((junction) => (
-            <DifferenceRow
-              key={junction.junction_id}
-              label={junction.roads.length > 0 ? junction.roads.join(", ") : "Unnamed roads"}
-              value={junction}
-              format={formatDecimal}
-            />
-          ))}
+          <JunctionGroup
+            title="Clear increases"
+            junctions={junctions.filter(({ clear }) => clear)}
+          />
+          <JunctionGroup
+            title={describeUnclear(results.seeds.length)}
+            junctions={junctions.filter(({ clear }) => !clear)}
+          />
         </DifferenceTable>
       )}
       <p className="border-t border-line px-4 py-2 text-xs text-ink-muted">
@@ -256,6 +305,12 @@ export function LimitsPanel({ info }: { info: TwinInfo }) {
         <li>
           {informed} of the drivers know of the closure and avoid it. The others notice it
           shortly before the closed road and then look for another way.
+        </li>
+        <li>
+          <strong>Narrow roads may carry more traffic here than they could in reality.</strong>{" "}
+          Road widths and most numbers of lanes are assumed. Vehicles that meet on a narrow road
+          do not slow each other down, and parked vehicles and people on side streets are
+          missing.
         </li>
         <li>
           Nobody changes to another time, destination or means of transport, and there are no

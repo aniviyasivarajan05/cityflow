@@ -20,6 +20,7 @@ from simulation.scenarios import (
 )
 from simulation.state import read_json
 from simulation.storage import find_network
+from simulation.sumo import get_version
 
 SAVE_SETTINGS = """
 INSERT INTO simulation.twin_settings AS t (
@@ -185,6 +186,7 @@ def get_sha256(runner: ScenarioRunner) -> str:
 def save_settings(cursor: Cursor, runner: ScenarioRunner) -> int:
     sha256, settings = get_sha256(runner), runner.settings
     content = {
+        "program": f"Eclipse SUMO {get_version()}",
         "limits": settings.limits,
         "runs": settings.runs,
         "informed_share": runner.workflow.assumptions["routes.informed_share"],

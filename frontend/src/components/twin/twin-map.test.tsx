@@ -81,7 +81,7 @@ test("describes the road near the pointer in words", () => {
   pointAt(1000);
   expect(screen.getByText("+300")).toBeTruthy();
   pointAt(1001);
-  expect(screen.getByText("vehicles per hour, within random variation")).toBeTruthy();
+  expect(screen.getByText("vehicles per hour, no clear change")).toBeTruthy();
   rerender(<TwinMap {...createProps()} view="edit" />);
   pointAt(2000);
   expect(screen.getByText("click to open")).toBeTruthy();

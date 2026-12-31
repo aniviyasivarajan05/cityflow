@@ -193,6 +193,7 @@ function Results({ scenario, details, info, roads, hours, onShow }: ResultsProps
               <RoadChanges
                 title="Roads that gained the most traffic"
                 empty="No road has clearly more traffic with the closure."
+                note="These volumes may be more than narrow roads could carry in reality, because their widths and most numbers of lanes are assumed."
                 ids={results.gained}
                 {...{ results, roads, hours, onShow }}
               />
@@ -486,8 +487,10 @@ function SourceFooter({ info }: { info: TwinInfo }) {
       </ExternalLink>
       , available under the Open Database Licence, data from{" "}
       {formatLongDate(info.network_data_date, timeZone)}. Traffic simulated with{" "}
-      <ExternalLink href="https://eclipse.dev/sumo/">Eclipse SUMO</ExternalLink>, version{" "}
-      {info.version}.
+      <ExternalLink href="https://eclipse.dev/sumo/">
+        {info.program ?? "Eclipse SUMO"}
+      </ExternalLink>
+      . Identifier of the simulated roads and settings: {info.version}.
     </footer>
   );
 }

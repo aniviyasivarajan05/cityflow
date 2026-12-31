@@ -147,7 +147,7 @@ function describe(change: SegmentChange | undefined, view: TrafficView, hours: n
     value: formatChange(difference, formatWhole),
     label: change.vehicles_clear
       ? "vehicles per hour"
-      : "vehicles per hour, within random variation",
+      : "vehicles per hour, no clear change",
   };
 }
 

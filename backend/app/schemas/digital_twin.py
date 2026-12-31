@@ -68,7 +68,14 @@ class Limits(BaseModel):
 
 class TwinInfo(BaseModel):
     kind: Literal["simulated"] = "simulated"
-    version: str = Field(description="Changes with the roads and the assumptions")
+    program: str | None = Field(
+        description="Name and release of the simulation program. Null if the stored settings "
+        "are older than this field"
+    )
+    version: str = Field(
+        description="Identifies the roads, the settings and the program behind the results. "
+        "Not the release of the program"
+    )
     network_data_date: datetime
     limits: Limits
     levels: list[DemandLevel]

@@ -8,6 +8,7 @@ import type {
 } from "@/lib/digital-twin";
 
 export const twinInfo: TwinInfo = {
+  program: "Eclipse SUMO 1.29.0",
   version: "abc123",
   network_data_date: "2026-01-02T00:00:00Z",
   limits: {
@@ -137,6 +138,20 @@ export const createDetails = (scenario = createScenarioRow()): ScenarioDetails =
               longitude: 76.2,
               latitude: 10.5,
               ...createDifference(10, 45),
+            },
+            {
+              junction_id: 8,
+              roads: ["College Road"],
+              longitude: 76.21,
+              latitude: 10.5,
+              ...createDifference(20, 90, false),
+            },
+            {
+              junction_id: 9,
+              roads: ["Masjid Road"],
+              longitude: 76.22,
+              latitude: 10.5,
+              ...createDifference(5, 65),
             },
           ],
           seeds: [1, 2, 3].map((seed) => ({

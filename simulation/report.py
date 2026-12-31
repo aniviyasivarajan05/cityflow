@@ -95,7 +95,7 @@ def write_report(paths: SimulationPaths) -> None:
     sections = [
         "# Simulated traffic of central Thrissur",
         "Results of a simulation that rests on assumptions. Nothing here is a measurement. "
-        f"Eclipse SUMO {summary['sumo_version']}, version `{summary['version']}`. Roads © "
+        f"Eclipse SUMO {summary['sumo_version']}, roads and assumptions `{summary['version']}`. Roads © "
         "OpenStreetMap contributors, ODbL 1.0.",
         "## Network",
         make_table(

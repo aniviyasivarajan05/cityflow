@@ -28,6 +28,8 @@ OUTCOMES = (FINISHED, UNFINISHED, WAITING, NOT_STARTED, NOT_REACHED)
 LISTED = 10
 # Smaller changes are not listed as roads that gained or lost traffic.
 FEWEST_VEHICLES = 10
+# Smaller increases of an average queue are not listed.
+SHORTEST_QUEUE_M = 1
 SEGMENT_VALUES = ("vehicles", "speed_kmh", "standing")
 
 
@@ -297,7 +299,7 @@ def pick_roads(numbers: Sequence[int], runner: ScenarioRunner) -> list[int]:
 def compare_junctions(
     pairs: Sequence[tuple[CaseResult, CaseResult]], runner: ScenarioRunner
 ) -> list[dict[str, Any]]:
-    """The junctions at which the average queue grew the most."""
+    """The junctions at which the average queue grew the most, clear increases first."""
     study = runner.workflow.study
     places: dict[int, tuple[tuple[float, float], set[str]]] = {}
     for segment in study.segments:
@@ -325,9 +327,19 @@ def compare_junctions(
                 **found,
             }
         )
-    rows = [row for row in rows if row["change"]["mean"] > 0]
-    rows.sort(key=lambda row: (-row["change"]["mean"], row["junction_id"]))
-    return rows[:LISTED]
+    return pick_junctions(rows)
+
+
+def pick_junctions(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The largest clear increases, then the largest uncertain ones.
+
+    Each group has its own limit, so that large uncertain increases hide no clear one.
+    """
+    longer = [row for row in rows if row["change"]["mean"] >= SHORTEST_QUEUE_M]
+    longer.sort(key=lambda row: (-row["change"]["mean"], row["junction_id"]))
+    clear = [row for row in longer if row["clear"]]
+    uncertain = [row for row in longer if not row["clear"]]
+    return clear[:LISTED] + uncertain[:LISTED]
 
 
 def compare_runs(

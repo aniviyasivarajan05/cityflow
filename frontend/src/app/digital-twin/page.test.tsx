@@ -67,13 +67,13 @@ test("labels everything as simulated and names the limits", async () => {
   expect(container.textContent).not.toMatch(/\blive\b|\bcurrent|real[- ]time/i);
 });
 
-test("shows the comparison with its spread and what is too small", async () => {
+test("shows the comparison with its spread and what is not clear", async () => {
   await renderPage();
   await screen.findByText("Key figures");
   const row = (label: RegExp) =>
     getPanel("Key figures").getByRole("rowheader", { name: label }).closest("tr")!.textContent;
   expect(row(/Trips not completed/)).toContain("50 ± 2420 ± 3+370 ± 1Clear increase");
-  expect(row(/Delay per trip/)).toContain("Too small to tell from random variation");
+  expect(row(/Delay per trip/)).toContain("Not clear with 3 repetitions");
   const outcomes = getPanel("What happened to the trips");
   for (const label of [/Could not start/, /Could not reach/, /Still driving/]) {
     expect(outcomes.getByRole("rowheader", { name: label })).toBeTruthy();
@@ -85,6 +85,43 @@ test("shows the comparison with its spread and what is too small", async () => {
     getPanel("Junctions with the largest increase in queues").getByText("High Road, Swaraj Round"),
   ).toBeTruthy();
   expect(screen.getByText(/cuts off 1 other road segments with 1.2 km/)).toBeTruthy();
+});
+
+test("lists clear increases of queues before the uncertain ones", async () => {
+  await renderPage();
+  await screen.findByText("Key figures");
+  const panel = getPanel("Junctions with the largest increase in queues");
+  const names = (title: string) =>
+    within(panel.getByRole("rowheader", { name: title }).closest("tbody")!)
+      .getAllByRole("rowheader")
+      .map(({ textContent }) => textContent);
+  expect(names("Clear increases")).toEqual([
+    "Clear increases",
+    "Masjid Road",
+    "High Road, Swaraj Round",
+  ]);
+  expect(names("Not clear with 3 repetitions")).toEqual([
+    "Not clear with 3 repetitions",
+    "College Road",
+  ]);
+});
+
+test("names the release of the program and the identifier of the settings", async () => {
+  await renderPage();
+  expect(screen.getByRole("link", { name: /Eclipse SUMO 1\.29\.0/ })).toBeTruthy();
+  expect(
+    screen.getByText(/Identifier of the simulated roads and settings: abc123\./),
+  ).toBeTruthy();
+});
+
+test("warns that narrow roads may carry too much traffic", async () => {
+  await renderPage();
+  await screen.findByText("Key figures");
+  const text = /Narrow roads may carry more traffic here than they could in reality/;
+  expect(getPanel("Main limits").getByText(text)).toBeTruthy();
+  expect(
+    getPanel("Roads that gained the most traffic").getByText(/more than narrow roads could/),
+  ).toBeTruthy();
 });
 
 test("switches the map between before, after and the difference", async () => {

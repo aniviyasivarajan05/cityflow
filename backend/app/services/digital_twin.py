@@ -171,6 +171,7 @@ async def read_info(pool: asyncpg.Pool, settings: Settings) -> TwinInfo:
         extra = runs["warm_up_minutes"] + runs["clearing_minutes"]
         times = dict(await connection.fetch(TIMES_QUERY, row["network_id"], extra))
     return TwinInfo(
+        program=content.get("program"),
         version=row["version"],
         network_data_date=row["data_date"],
         limits=Limits(
