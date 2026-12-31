@@ -2,7 +2,7 @@
 
 CityFlow is an intelligent urban mobility platform for traffic forecasting, congestion analysis, routing and simulation. The pilot city is Thrissur, Kerala, India, and the city is set through configuration.
 
-The current release provides an Overview page with an interactive city map, current weather and air quality, 24-hour forecast charts and system status, a Traffic Analytics page with historical freeway speeds from the San Francisco Bay Area, a Forecast Center that replays speed forecasts for past times in the same region, a Road Network page with the drivable roads of the pilot city, and a Route Planner that compares routes by car on these roads. It is backed by an API with PostGIS and Redis. The mobility modules are listed under [Roadmap](#roadmap).
+The current release provides an Overview page with an interactive city map, current weather and air quality, 24-hour forecast charts and system status, a Traffic Analytics page with historical freeway speeds from the San Francisco Bay Area, a Forecast Center that replays speed forecasts for past times in the same region, a Road Network page with the drivable roads of the pilot city, a Route Planner that compares routes by car on these roads, and a City Traffic page with a simulated weekday in the city centre. It is backed by an API with PostGIS and Redis. The mobility modules are listed under [Roadmap](#roadmap).
 
 ## Architecture
 
@@ -27,6 +27,7 @@ The frontend and backend run directly on the host. Docker Compose runs PostgreSQ
 | Backend | Python 3.12, FastAPI, Pydantic, HTTPX2, Shapely |
 | Data pipeline | Python 3.12, pandas, PyArrow, Shapely, igraph, SQLAlchemy, Alembic |
 | Forecasting | Python 3.12, scikit-learn, LightGBM, XGBoost, Optuna, MLflow |
+| Simulation | Python 3.12, Eclipse SUMO, NumPy, pandas, igraph |
 | Data services | PostgreSQL 17 with PostGIS 3.5, Redis 8 |
 | Testing | Pytest, Vitest, Testing Library |
 
@@ -141,6 +142,18 @@ The Forecast Center at http://localhost:3000/forecasts shows what the saved mode
 
 See [docs/forecasting.md](docs/forecasting.md) for the method and results and [docs/model-card.md](docs/model-card.md) for the intended use and limitations.
 
+## Traffic simulation
+
+`simulation/` simulates a weekday from 06:00 to 22:00 around Swaraj Round with [Eclipse SUMO](https://eclipse.dev/sumo/). There are no traffic counts for the city, so the traffic follows documented assumptions. **The results are not measurements.** The package has its own virtual environment, which includes SUMO, and needs the road network in PostgreSQL:
+
+```powershell
+py -3.12 -m venv .venv-simulation
+.\.venv-simulation\Scripts\python.exe -m pip install -r simulation\requirements-dev.txt
+.\.venv-simulation\Scripts\python.exe -m simulation run
+```
+
+A complete run takes about 20 minutes on a laptop with eight cores and starts with a short test that estimates the time. The City Traffic page at http://localhost:3000/city-traffic shows the results. All assumptions are in [simulation/assumptions.toml](simulation/assumptions.toml). See [docs/simulation.md](docs/simulation.md) for the method, results, problems and limitations.
+
 ## API
 
 | Endpoint | Response |
@@ -170,6 +183,10 @@ See [docs/forecasting.md](docs/forecasting.md) for the method and results and [d
 | `GET /api/v1/network/tiles/{z}/{x}/{y}.mvt` | Roads as vector tiles for the map |
 | `GET /api/v1/routes` | Up to three routes between two places with time, distance, CO₂ and directions; `objective`, `alternatives`, `closed`, `algorithm` |
 | `GET /api/v1/routes/info` | Size of the road graph, gates, vehicle and allowances behind the estimates |
+| `GET /api/v1/simulation/info` | Simulated weekday: study area, assumptions, repetitions, problems and values of the whole area by time |
+| `GET /api/v1/simulation/roads` | Shapes and free-flow speeds of the simulated roads |
+| `GET /api/v1/simulation/network` | Simulated traffic on all roads at `time` (`HH:MM`, every 15 minutes) and the slowest roads |
+| `GET /api/v1/simulation/segments/{segment_id}` | Simulated day of one road segment with the spread between repetitions; 404 outside the study area |
 
 The analytics endpoints accept `start_date`, `end_date` and `day_type` (`all`, `weekday` or `weekend`), and return 503 if the database is unavailable.
 
@@ -177,12 +194,15 @@ The forecast endpoints return 404 for an unknown time or sensor and 503 with the
 
 The road network endpoints return 503 with the message "The road network has not been loaded" until `data_pipeline network` has run for the configured city. The same applies to the route endpoints, which return 404 if there is no legal route and 422 if a place is too far from a road or outside the area.
 
+The simulation endpoints return 503 with the message "Simulated traffic has not been loaded" until `simulation run` or `simulation load` has run for the stored road network.
+
 ## Testing
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest backend
 .\.venv-pipeline\Scripts\python.exe -m pytest data_pipeline
 .\.venv-forecasting\Scripts\python.exe -m pytest forecasting
+.\.venv-simulation\Scripts\python.exe -m pytest simulation
 npm.cmd --prefix frontend run lint
 npm.cmd --prefix frontend run typecheck
 npm.cmd --prefix frontend test
@@ -190,7 +210,7 @@ npm.cmd --prefix frontend run build
 docker compose config --quiet
 ```
 
-The tests do not need a running backend or an internet connection. The database tests of the pipeline, the forecast replay and the traffic, road network and route endpoints create temporary databases and are skipped when PostgreSQL is not running. All other tests run without Docker.
+The tests do not need a running backend or an internet connection. The database tests of the pipeline, the forecast replay, the simulation and the traffic, road network, route and simulation endpoints create temporary databases and are skipped when PostgreSQL is not running. All other tests run without Docker. The simulation tests run SUMO on a small invented town for a few seconds.
 
 ## Data and map attribution
 
@@ -201,10 +221,11 @@ The tests do not need a running backend or an internet connection. The database 
 | [OpenFreeMap](https://openfreemap.org) | Map style and tile hosting | Attribution required |
 | [OpenMapTiles](https://www.openmaptiles.org/) | Map schema and style | Attribution required |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | Map data and road network | [ODbL](https://opendatacommons.org/licenses/odbl/) |
+| [Eclipse SUMO](https://eclipse.dev/sumo/) | Traffic simulation, installed as a Python package | [EPL-2.0](https://www.eclipse.org/legal/epl-2.0/) or GPL-2.0-or-later |
 | [TAG Data Book](https://www.gov.uk/government/publications/tag-data-book) | Fuel and CO₂ of a petrol car, UK Department for Transport | [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
 | [PEMS-BAY](https://doi.org/10.5281/zenodo.5146275) | Historical freeway speeds, San Francisco Bay Area | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
-Map, weather and air quality attribution appears on the map and at the foot of each page, and must stay visible. OpenStreetMap is also credited at the foot of the Road Network and Route Planner pages, and the source of the CO₂ estimate at the foot of the Route Planner. Traffic data is credited at the foot of the Traffic Analytics and Forecast Center pages. Weather and air quality values are model estimates for the city coordinates, not readings from local sensors.
+Map, weather and air quality attribution appears on the map and at the foot of each page, and must stay visible. OpenStreetMap is also credited at the foot of the Road Network, Route Planner and City Traffic pages, and the source of the CO₂ estimate at the foot of the Route Planner. Traffic data is credited at the foot of the Traffic Analytics and Forecast Center pages. Weather and air quality values are model estimates for the city coordinates, not readings from local sensors.
 
 ## Roadmap
 
@@ -212,4 +233,4 @@ Map, weather and air quality attribution appears on the map and at the foot of e
 - Traffic forecasts for the pilot city
 - Congestion analysis for the pilot city
 - Routing with live traffic
-- Simulation
+- Calibration of the simulation with traffic counts

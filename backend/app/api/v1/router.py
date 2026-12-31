@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1 import analytics, city, forecasts, health, live_data, network, routes
+from app.api.v1 import analytics, city, forecasts, health, live_data, network, routes, simulation
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(health.router)
@@ -10,3 +10,4 @@ router.include_router(analytics.router)
 router.include_router(forecasts.router)
 router.include_router(network.router)
 router.include_router(routes.router)
+router.include_router(simulation.router)

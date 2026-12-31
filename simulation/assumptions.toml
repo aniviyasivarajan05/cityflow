@@ -1,0 +1,206 @@
+# Every assumption behind the simulated traffic of the city centre.
+#
+# There are no traffic counts for the city. Nothing in this file is a measurement of
+# today's traffic. `basis` says where a value comes from:
+#   sourced  taken from the publication in `source`, which can be old or from another place
+#   assumed  chosen by judgement
+# Run `python -m simulation run` after a change.
+
+[[assumption]]
+key = "study_area"
+label = "Study area"
+value = { longitude = 76.21457, latitude = 10.52488, radius_m = 1500 }
+basis = "assumed"
+reason = "Centre of Swaraj Round. The radius takes in the ring, the inner ring road and the start of all main roads out of the city"
+
+[[assumption]]
+key = "demand.daily_trips"
+label = "Motor vehicle trips from 06:00 to 22:00"
+value = 90000
+basis = "assumed"
+reason = "Chosen after test runs of the morning peak with 60,000, 90,000 and 120,000 trips. 60,000 gave almost no queues, 120,000 queues that kept growing. Not calibrated, because there are no traffic counts"
+
+[[assumption]]
+key = "demand.hourly_shares"
+label = "Share of the trips by hour, from 06:00"
+value = [0.028, 0.050, 0.077, 0.095, 0.085, 0.065, 0.060, 0.056, 0.055, 0.060, 0.075, 0.088, 0.080, 0.062, 0.040, 0.024]
+basis = "assumed"
+reason = "Follows the peak times and the peak-hour share below. The hours between are judgement"
+
+[[assumption]]
+key = "demand.peak_times"
+label = "Peak hours"
+value = { morning = "09:00 to 10:45", evening = "16:30 to 18:15" }
+basis = "sourced"
+reason = "Peak hours of eight junctions in Thrissur in 2000 and two in 2004. The hourly shares follow them"
+source = "https://www.adb.org/sites/default/files/project-documents//32300-02-thrissur-ind-tacr.pdf"
+source_title = "ADB TA 4106-IND, City Report Thrissur, tables 9-19 and 9-20, citing NATPAC 2001"
+
+[[assumption]]
+key = "demand.peak_hour_share"
+label = "Share of the daily traffic in the peak hour"
+value = 0.10
+basis = "sourced"
+reason = "Ratio of peak hour and daily traffic for main roads of Thrissur in 2000. The highest hourly share is slightly lower"
+source = "https://www.adb.org/sites/default/files/project-documents//32300-02-thrissur-ind-tacr.pdf"
+source_title = "ADB TA 4106-IND, City Report Thrissur, table 9-17, citing NATPAC 2001"
+
+[[assumption]]
+key = "demand.vehicle_mix_main"
+label = "Share of two-wheelers and cars"
+value = { two_wheeler = 0.60, car = 0.27 }
+basis = "sourced"
+reason = "Vehicles at junctions in Kochi, another city in Kerala, reported in 2024"
+source = "https://www.onmanorama.com/news/kerala/2024/07/23/kerala-metro-city-kochi-crawls-peak-hour-traffic.html"
+source_title = "Onmanorama, 23 July 2024, on the draft Comprehensive Mobility Plan for Kochi"
+
+[[assumption]]
+key = "demand.vehicle_mix_other"
+label = "Share of autorickshaws, buses and trucks"
+value = { autorickshaw = 0.09, bus = 0.02, truck = 0.02 }
+basis = "assumed"
+reason = "Divides the rest of the mix by judgement"
+
+[[assumption]]
+key = "demand.through_share_published"
+label = "Share of through trips of cars and trucks"
+value = { car = 0.16, truck = 0.66 }
+basis = "sourced"
+reason = "Share of through traffic among trips between cities, surveyed in Thrissur in 2000. Applied to all trips here"
+source = "https://www.adb.org/sites/default/files/project-documents//32300-02-thrissur-ind-tacr.pdf"
+source_title = "ADB TA 4106-IND, City Report Thrissur, page 78, citing NATPAC 2000"
+
+[[assumption]]
+key = "demand.through_share_other"
+label = "Share of through trips of other vehicles"
+value = { two_wheeler = 0.12, autorickshaw = 0.05, bus = 1.0 }
+basis = "assumed"
+reason = "Two-wheelers and autorickshaws make shorter trips. Buses cross the area on main roads without stops, as no stops or timetables are modelled"
+
+[[assumption]]
+key = "demand.local_directions"
+label = "Local trips into, out of and within the area"
+value = { morning = [0.50, 0.25, 0.25], midday = [0.35, 0.35, 0.30], evening = [0.25, 0.50, 0.25] }
+basis = "assumed"
+reason = "More trips to shops, offices and schools before 12:00 and more trips home from 16:00"
+
+[[assumption]]
+key = "demand.gateway_weights"
+label = "Weight of the roads at the edge of the area"
+value = { trunk = 10.0, primary = 10.0, secondary = 6.0, tertiary = 4.0, unclassified = 1.0, residential = 0.2, living_street = 0.0, service = 0.0 }
+basis = "assumed"
+reason = "Main roads carry most of the traffic that enters and leaves"
+
+[[assumption]]
+key = "demand.centre_attraction"
+label = "Attraction of the centre for local trips"
+value = { radius_m = 700, factor = 2.0 }
+basis = "assumed"
+reason = "Shops and offices concentrate around Swaraj Round. Otherwise, trips start and end in proportion to the length of the roads"
+
+[[assumption]]
+key = "demand.shortest_trip_m"
+label = "Shortest trip, as a straight line in metres"
+value = 500
+basis = "assumed"
+reason = "Shorter ways are often walked"
+
+[[assumption]]
+key = "demand.heavy_vehicle_classes"
+label = "Road classes open to buses and trucks"
+value = ["motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary", "secondary_link", "tertiary", "tertiary_link", "unclassified"]
+basis = "assumed"
+reason = "Buses and trucks stay off residential and service roads. Restrictions for trucks are not mapped"
+
+[[assumption]]
+key = "vehicles.sizes_observed"
+label = "Length and width of two-wheelers, autorickshaws, cars and small trucks, in metres"
+value = { two_wheeler = [2.01, 0.73], autorickshaw = [2.92, 1.35], car = [4.42, 1.85], truck = [5.66, 2.23] }
+basis = "sourced"
+reason = "Medians from drone recordings of an urban road in India. Trucks use the values of light commercial vehicles"
+source = "https://arxiv.org/abs/2608.00602"
+source_title = "Agrawal et al. (2026), Beyond Lanes, table 3"
+
+[[assumption]]
+key = "vehicles.sizes_other"
+label = "Length and width of buses, in metres"
+value = { bus = [10.5, 2.5] }
+basis = "assumed"
+reason = "Typical city bus"
+
+[[assumption]]
+key = "vehicles.driving"
+label = "Top speed (km/h), acceleration and braking (m/s²), time gap (s) and gap when standing (m)"
+value = { two_wheeler = [60, 2.0, 4.0, 1.0, 0.6], autorickshaw = [45, 1.2, 3.5, 1.0, 0.8], car = [90, 2.2, 4.5, 1.0, 1.3], bus = [60, 1.0, 3.5, 1.2, 1.5], truck = [70, 1.0, 3.5, 1.2, 1.5] }
+basis = "assumed"
+reason = "Close to the defaults of SUMO, with shorter gaps when standing. Not calibrated for the city"
+
+[[assumption]]
+key = "vehicles.lateral_resolution_m"
+label = "Width of the strips into which lanes are divided"
+value = 0.8
+basis = "assumed"
+reason = "Lets two-wheelers and autorickshaws ride side by side and filter past queues, as in mixed traffic"
+
+[[assumption]]
+key = "routes.informed_share"
+label = "Share of drivers who avoid queues"
+value = 0.7
+basis = "assumed"
+reason = "They choose the fastest route for the traffic of the last minutes and check it every 5 minutes. The others take the fastest route on empty roads"
+
+[[assumption]]
+key = "routes.random_factor"
+label = "Variation in the choice of routes"
+value = 1.3
+basis = "assumed"
+reason = "Each driver misjudges travel times by up to 30%, so trips do not all use the same road"
+
+[[assumption]]
+key = "runs.warm_up_minutes"
+label = "Warm-up before 06:00, not part of the results"
+value = 30
+basis = "assumed"
+reason = "Longer than most trips in the area, so the roads are filled when the results start"
+
+[[assumption]]
+key = "runs.seeds"
+label = "Random seeds, one simulated day each"
+value = [101, 102, 103, 104, 105]
+basis = "assumed"
+reason = "Fixed, so that a run can be repeated"
+
+[[assumption]]
+key = "runs.teleport_seconds"
+label = "Waiting time after which a blocked vehicle is moved on"
+value = 300
+basis = "assumed"
+reason = "Default of SUMO. Vehicles that are moved are counted as a problem of the simulation"
+
+[[assumption]]
+key = "results.few_vehicles"
+label = "Fewest vehicles for a speed"
+value = 5
+basis = "assumed"
+reason = "Average per seed in 15 minutes. Below this, chance decides the speed and the road is marked as having too few vehicles"
+
+[[assumption]]
+key = "results.reference_vehicles"
+label = "Vehicles per road in the free-flow reference run"
+value = 5
+basis = "assumed"
+reason = "Sent over every road at times of almost no traffic. Their average speed is the free-flow speed, which includes slowing down for bends, junctions and signals"
+
+[[assumption]]
+key = "results.congestion_ratio"
+label = "Share of the free-flow speed below which a road counts as congested"
+value = 0.7
+basis = "assumed"
+reason = "Same limit as in the traffic analytics"
+
+[[assumption]]
+key = "results.reference_spacing_s"
+label = "Seconds between two vehicles of the reference run"
+value = 8
+basis = "assumed"
+reason = "Keeps about 40 vehicles on 130 km of road, so they hardly meet"

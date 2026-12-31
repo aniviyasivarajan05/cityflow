@@ -8,13 +8,14 @@
 | Backend | `backend/` | HTTP API, configuration and service checks |
 | Data pipeline | `data_pipeline/` | Import and analysis of historical traffic data and of the road network |
 | Forecasting | `forecasting/` | Training, evaluation and replay of speed forecasts on historical data |
+| Simulation | `simulation/` | Simulated weekday traffic in the city centre with Eclipse SUMO |
 | PostgreSQL with PostGIS | `docker-compose.yml` | Relational and geospatial storage |
-| Redis | `docker-compose.yml` | Cache for weather, air quality, traffic analytics, forecasts and road network figures |
+| Redis | `docker-compose.yml` | Cache for weather, air quality, traffic analytics, forecasts, road network figures and simulated traffic |
 | Open-Meteo | External service | Weather and air quality data |
 | OpenFreeMap | External service | Map style and tiles |
 | Overpass API | External service | OpenStreetMap roads, requested once by the data pipeline |
 
-PostgreSQL stores the historical traffic data and the replayed forecasts in the `traffic` schema. The backend only reads them, for the Traffic Analytics and Forecast Center pages. The road network of the city is in the `network` schema.
+PostgreSQL stores the historical traffic data and the replayed forecasts in the `traffic` schema. The backend only reads them, for the Traffic Analytics and Forecast Center pages. The road network of the city is in the `network` schema. Simulated traffic is kept apart from measured data in the `simulation` schema.
 
 ## How the components connect
 
@@ -25,6 +26,7 @@ PostgreSQL stores the historical traffic data and the replayed forecasts in the 
 5. The backend reads traffic aggregates, stored forecasts and the road network from PostgreSQL on port 5433 and caches the responses in Redis. It also checks both services when readiness is requested.
 6. The data pipeline runs on demand from the command line, independently of the backend. It writes Parquet files below `data/` and loads PostgreSQL. See [data-pipeline.md](data-pipeline.md). Its `network` command imports the roads of the city from OpenStreetMap. See [road-network.md](road-network.md).
 7. The forecasting package runs on demand from the command line. It reads the Parquet files and writes models and reports below `data/forecasting/`. Its `replay` command loads forecasts for past times into PostgreSQL. The backend reads these and never loads a model. See [forecasting.md](forecasting.md).
+8. The simulation package runs on demand from the command line. It builds a SUMO network from the saved OpenStreetMap extract and the stored road segments, runs SUMO as a separate process for each repetition, writes its files below `data/simulation/` and loads summaries into PostgreSQL. The backend reads these and never starts a simulation. See [simulation.md](simulation.md).
 
 Both data services listen on `127.0.0.1` only, so other machines on the network cannot reach them. Host port 5433 avoids a clash with a local PostgreSQL installation.
 
@@ -37,7 +39,7 @@ Both data services listen on `127.0.0.1` only, so other machines on the network 
 | `app/api/v1/` | Version 1 endpoints |
 | `app/core/` | Settings, logging and error handling |
 | `app/schemas/` | Response models |
-| `app/services/` | Open-Meteo client, traffic analytics, forecasts, road network, route planner and response cache |
+| `app/services/` | Open-Meteo client, traffic analytics, forecasts, road network, route planner, simulated traffic and response cache |
 | `app/routing/` | Road graph in memory, search, alternatives, estimates and directions |
 | `app/database/` | PostgreSQL and Redis connections and readiness checks |
 
@@ -110,6 +112,15 @@ See [data-pipeline.md](data-pipeline.md#traffic-analysis) for definitions and fo
 - Times are estimates without live traffic, and the response says so in `note`.
 - Messages of failed requests name the reason, such as a place too far from a road, and the page shows them as they are.
 
+**Simulated traffic.** The endpoints under `/api/v1/simulation` read the results stored by [`simulation load`](simulation.md). Nothing they return is a measurement, and `kind` says `simulated`.
+
+- `/network` needs `time` as `HH:MM`, the start of a 15-minute interval in local time. Other times return 422, and the message names the valid ones.
+- `status` is `few_vehicles` where the average number of vehicles is below `few_vehicles` in `/info`. Speed and speed ratio are then `null`, so a road without traffic is never shown as free-flowing.
+- The list of slowest roads leaves out segments shorter than 30 m, on which single vehicles at a junction decide the speed.
+- `/segments/{segment_id}` returns mean and standard deviation between the repetitions. A segment in the study area without results has an empty list and a reason in `problem`. Other segments return 404.
+- Results belong to one version of the road network. After another network is loaded, the endpoints return 503 until the simulation has been repeated.
+- `/info`, `/roads` and `/network` are cached for `ANALYTICS_CACHE_SECONDS`. The behaviour without Redis is the same as for traffic analytics.
+
 **Errors.** Failed requests share one format:
 
 ```json
@@ -140,6 +151,8 @@ The Forecast Center replays past forecasts for the same region and marks this be
 The Road Network page shows the city, so the top bar keeps its name and clock. The map draws the vector tiles of the API and can colour roads by class, by the source of the speed or by their part in the routing network. The last two views use a dashed line for assumed speeds and excluded roads, so they do not depend on colour. Details mark each value as mapped or assumed. The map itself needs a pointer, whereas the search and the list of junctions give access to roads and junctions with the keyboard. If tiles fail, the map says so and requests them again on demand.
 
 The Route Planner sets start and destination by road name or by a click on the map. Routes differ by colour, line pattern and number. After a closure, the original route stays on the map as a dotted line, and the comparison shows the difference. Everything also works with the keyboard: places come from the search or the centre of the map, which the arrow keys move, and roads can be closed from the list of directions.
+
+The City Traffic page shows the simulated weekday and says so beside its title and in every panel with results. It opens at the slowest time of the day. The time slider works with the arrow keys, and the playback waits until each step has loaded. Slower roads are darker and wider. Roads with too few vehicles are dashed and roads without a result dotted, so neither looks like a free-flowing road. The map needs a pointer, whereas the list of road names and the list of slowest roads select a road with the keyboard. Every value comes with its standard deviation between the repetitions, and problems and assumptions are part of the page.
 
 All maps share `base-map.tsx`, which loads the map, its controls and its error state.
 

@@ -3,6 +3,7 @@ import {
   ChartSpline,
   LayoutDashboard,
   Route,
+  TrafficCone,
   Waypoints,
   type LucideIcon,
 } from "lucide-react";
@@ -19,4 +20,5 @@ export const navigation: NavigationItem[] = [
   { label: "Forecast Center", href: "/forecasts", icon: ChartSpline },
   { label: "Road Network", href: "/network", icon: Waypoints },
   { label: "Route Planner", href: "/routes", icon: Route },
+  { label: "City Traffic", href: "/city-traffic", icon: TrafficCone },
 ];

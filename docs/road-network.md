@@ -1,6 +1,6 @@
 # Road network
 
-CityFlow holds the drivable roads of the configured city as a directed graph of junctions and road segments. The network is the base for [routing](routing.md) and later simulation. It contains no routes, traffic volumes or measured speeds.
+CityFlow holds the drivable roads of the configured city as a directed graph of junctions and road segments. The network is the base for [routing](routing.md) and [simulation](simulation.md). It contains no routes, traffic volumes or measured speeds.
 
 The figures on this page describe Thrissur with a radius of 8 km and OpenStreetMap data from 31 December 2026.
 
