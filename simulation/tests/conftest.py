@@ -27,6 +27,7 @@ from simulation.network import (
     convert,
     write_types,
 )
+from simulation.roadside import Place
 from simulation.stages import RING_NAME, Workflow
 
 LONGITUDE, LATITUDE = 76.0, 10.0
@@ -139,6 +140,16 @@ def create_study(clockwise: bool = True) -> StudyArea:
     )
 
 
+def create_places() -> list[Place]:
+    """A crossing and bus stops beside the eastern road and one far from any road."""
+    return [
+        Place("node/1", "crossing", None, at(90, 420)),
+        Place("node/2", "bus_stop", "East, outbound", place(400, 6)),
+        Place("node/3", "bus_stop", "East, inbound", place(480, -6)),
+        Place("node/4", "bus_stop", "Far away", place(300, 300)),
+    ]
+
+
 def change(assumptions: Assumptions, **values: Any) -> Assumptions:
     """Replace values, with `__` for the dot in a key."""
     entries = dict(assumptions.entries)
@@ -157,6 +168,7 @@ def assumptions() -> Assumptions:
         demand__daily_trips=1200,
         demand__shortest_trip_m=100,
         runs__seeds=[1, 2],
+        runs__test_car_minutes=60,
         results__few_vehicles=1,
     )
 
@@ -169,7 +181,8 @@ def make_matcher(
         paths = SimulationPaths(tmp_path_factory.mktemp("network"))
         writer = OsmWriter(study)
         writer.write(paths.osm)
-        write_types(paths.types, assumptions["demand.heavy_vehicle_classes"])
+        width = assumptions["network.lane_width_m"]
+        write_types(paths.types, assumptions["demand.heavy_vehicle_classes"], width)
         convert(paths.osm, paths.types, paths.net, writer.gate_ends)
         return Matcher(study, read_network(paths.net))
 
@@ -190,7 +203,7 @@ def workflow(tmp_path_factory: pytest.TempPathFactory, assumptions: Assumptions)
     extract = {"sha256": SHA256, "data_date": "2026-01-02T00:00:00+00:00"}
     network_paths.results.write_text(json.dumps({"extract": extract}), encoding="utf-8")
     workflow = Workflow(SimulationPaths(root / "simulation"), network_paths, assumptions)
-    workflow.study = create_study()
+    workflow.study, workflow.places = create_study(), create_places()
     workflow.network()
     workflow.simulate()
     workflow.summarise()

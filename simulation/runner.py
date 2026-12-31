@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import math
 import os
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -13,6 +14,7 @@ import pandas as pd
 from simulation.assumptions import END_HOUR, INTERVAL_MINUTES, START_HOUR, Assumptions
 from simulation.demand import summarise_trips, write_trips
 from simulation.outputs import read_statistics
+from simulation.roadside import write_crossings
 from simulation.state import read_json, write_json
 from simulation.sumo import run_program
 
@@ -48,6 +50,19 @@ class RunFolder:
         return self.path / "steps.xml"
 
     @property
+    def people(self) -> Path:
+        """When people hold up traffic at the crossings."""
+        return self.path / "people.add.xml"
+
+    @property
+    def stops(self) -> Path:
+        return self.path / "stops.xml"
+
+    @property
+    def test_cars(self) -> Path:
+        return self.path / "test-cars.xml"
+
+    @property
     def log(self) -> Path:
         return self.path / "sumo.log"
 
@@ -79,7 +94,11 @@ def build_options(
     options = [
         *("--net-file", net),
         *("--route-files", folder.trips),
-        *("--additional-files", folder.additional),
+        *("--additional-files", f"{folder.additional},{folder.people}"),
+        *("--stop-output", folder.stops),
+        *("--vehroute-output", folder.test_cars),
+        "--vehroute-output.route-length",
+        *("--device.vehroute.probability", 0),
         *("--statistic-output", folder.statistics),
         *("--summary-output", folder.steps),
         *("--summary-output.period", SUMMARY_SECONDS),
@@ -92,6 +111,8 @@ def build_options(
         *("--device.rerouting.adaptation-interval", 10),
         *("--device.rerouting.adaptation-steps", 30),
         *("--weights.random-factor", assumptions["routes.random_factor"]),
+        *("--weights.priority-factor", assumptions["routes.main_road_preference"]),
+        *("--time-to-impatience", assumptions["vehicles.impatience_seconds"]),
         *("--time-to-teleport", assumptions["runs.teleport_seconds"]),
         # Vehicles that overlap are counted and drive on.
         *("--collision.action", "warn"),
@@ -114,10 +135,19 @@ def simulate(
     end: int | None,
     record_from: int,
     interval: int | None = INTERVAL_SECONDS,
+    signals: dict[str, tuple[int, float, bool]] | None = None,
+    test_cars: Sequence[tuple[float, str]] = (),
+    people: bool = True,
 ) -> dict:
-    """Run one simulation, or return the result of an earlier one with the same trips."""
-    write_trips(trips, assumptions, folder.trips)
-    checksum = hashlib.sha256(folder.trips.read_bytes()).hexdigest()
+    """Run one simulation, or return the result of an earlier one with the same input."""
+    test_cars = [car for car in test_cars if begin <= car[0] < (end or math.inf)]
+    write_trips(trips, assumptions, folder.trips, test_cars)
+    groups = write_crossings(
+        folder.people, signals or {}, assumptions, seed if people else None
+    )
+    checksum = hashlib.sha256(
+        folder.trips.read_bytes() + folder.people.read_bytes()
+    ).hexdigest()
     if folder.result.exists():
         result = read_json(folder.result)
         if result.get("trips_sha256") == checksum:
@@ -132,7 +162,9 @@ def simulate(
         "seed": seed,
         "wall_seconds": round(seconds, 1),
         "demand": summarise_trips(trips, assumptions),
-        "requested": len(trips),
+        "requested": len(trips) + len(test_cars),
+        "test_cars": len(test_cars),
+        "crossing_groups": groups,
         "trips_sha256": checksum,
         "statistics": read_statistics(folder.statistics),
     }
@@ -142,7 +174,13 @@ def simulate(
 
 
 def simulate_day(
-    net: Path, folder: RunFolder, trips: pd.DataFrame, assumptions: Assumptions, seed: int
+    net: Path,
+    folder: RunFolder,
+    trips: pd.DataFrame,
+    assumptions: Assumptions,
+    seed: int,
+    signals: dict[str, tuple[int, float, bool]] | None = None,
+    test_cars: Sequence[tuple[float, str]] = (),
 ) -> dict:
     return simulate(
         net,
@@ -153,6 +191,8 @@ def simulate_day(
         begin=assumptions.start_seconds,
         end=END_HOUR * 3600,
         record_from=START_HOUR * 3600,
+        signals=signals,
+        test_cars=test_cars,
     )
 
 

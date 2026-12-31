@@ -63,6 +63,13 @@ class SumoNetwork:
     roundabouts: list[list[str]] = field(default_factory=list)
     lefthand: bool = False
 
+    def find_junction(self, lane: str) -> str:
+        """The junction to which a lane belongs or leads."""
+        edge = lane.rsplit("_", 1)[0]
+        if lane.startswith(":"):
+            return edge[1:].rsplit("_", 1)[0]
+        return self.edges[edge].end
+
     def list_following(self, edge: str, vehicle_class: str) -> list[str]:
         """Edges onto which a vehicle of this class can turn."""
         return [
@@ -315,23 +322,26 @@ def check_driving_side(network: SumoNetwork) -> dict[str, int]:
         opposite = edge.id[1:] if edge.id.startswith("-") else f"-{edge.id}"
         if opposite not in network.edges or edge.length_m < SIDE_LENGTH_M:
             continue
-        middle = shapely.LineString(edge.shape)
-        point = shapely.line_interpolate_point(
-            shapely.LineString(edge.lane_shape), 0.5, normalized=True
-        )
-        position = middle.project(point)
-        before, after = (
-            shapely.get_coordinates(middle.interpolate(position + step))[0] for step in (-1, 1)
-        )
-        direction = after - before
-        offset = shapely.get_coordinates(point)[0] - before
-        turn = direction[0] * offset[1] - direction[1] * offset[0]
-        sides["left" if turn > 0 else "right"] += 1
+        middle, lane = shapely.LineString(edge.shape), shapely.LineString(edge.lane_shape)
+        turns = []
+        for share in (0.1, 0.3, 0.5, 0.7, 0.9):
+            point = lane.interpolate(share, normalized=True)
+            position = middle.project(point)
+            # A lane can begin before the middle line and end after it.
+            if not 1 <= position <= middle.length - 1:
+                continue
+            before, after = (middle.interpolate(position + step) for step in (-1, 1))
+            turns.append(
+                (after.x - before.x) * (point.y - before.y)
+                - (after.y - before.y) * (point.x - before.x)
+            )
+        if turns:
+            sides["left" if min(turns) > 0 else "right"] += 1
     return {"left": sides["left"], "right": sides["right"]}
 
 
-def check_ring(network: SumoNetwork, matcher: Matcher, name: str) -> dict:
-    """Follow the ring with this name in the direction of traffic."""
+def list_ring(network: SumoNetwork, matcher: Matcher, name: str) -> list[str]:
+    """The edges of a ring in the direction of traffic, or an empty list if it is open."""
     named = {
         match.edge
         for match in matcher.matches.values()
@@ -348,7 +358,12 @@ def check_ring(network: SumoNetwork, matcher: Matcher, name: str) -> dict:
     while current is not None and current not in ring:
         ring.append(current)
         current = following[current]
-    closed = bool(ring) and current == ring[0]
+    return ring if ring and current == ring[0] else []
+
+
+def check_ring(network: SumoNetwork, matcher: Matcher, name: str) -> dict:
+    ring = list_ring(network, matcher, name)
+    closed = bool(ring)
     points = [point for edge in ring for point in network.edges[edge].shape[:-1]]
     area = measure_turn(np.array(points)) if closed else 0.0
     return {

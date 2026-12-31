@@ -44,6 +44,48 @@ def describe_seeds(seeds: list[dict[str, Any]]) -> str:
     return make_table(("Measure", *(f"Seed {seed['seed']}" for seed in seeds)), rows)
 
 
+def describe_ring(rows: list[dict[str, Any]]) -> str:
+    def show(row: dict[str, Any], name: str) -> str:
+        if row[name] is None:
+            return "–"
+        spread = row[f"{name}_sd"]
+        return f"{row[name]:.1f}" + (f" ± {spread:.1f}" if spread is not None else "") + " km/h"
+
+    return make_table(
+        ("Peak", "Laps", "Journey speed of test cars", "Speed of all traffic", "Vehicles per hour"),
+        [
+            (
+                row["peak"],
+                row["laps"],
+                show(row, "journey_kmh"),
+                show(row, "speed_kmh"),
+                f"{row['busiest_vehicles_per_hour']:,.0f}",
+            )
+            for row in rows
+        ],
+    )
+
+
+def describe_warnings(rows: list[dict[str, Any]]) -> str:
+    def join(parts: dict[str, float]) -> str:
+        return ", ".join(f"{name} {number:g}" for name, number in parts.items())
+
+    return make_table(
+        ("Kind", "Junction", "Roads", "Per seed", "Reasons", "Vehicles"),
+        [
+            (
+                row["kind"],
+                f"`{row['junction']}`",
+                row["roads"],
+                f"{row['per_seed']:.1f}",
+                join(row["reasons"]),
+                join(row["vehicles"]),
+            )
+            for row in rows
+        ],
+    )
+
+
 def write_report(paths: SimulationPaths) -> None:
     summary = read_json(paths.summary)
     network, roads = summary["network"], summary["roads"]
@@ -78,6 +120,15 @@ def write_report(paths: SimulationPaths) -> None:
                 ("– missing at a stored junction", turns["missing_turns"]),
                 ("– missing inside joined junctions", turns["missing_in_joined_junctions"]),
                 ("– missing for turning back", turns["missing_turning_back"]),
+            ],
+        ),
+        "## Crossings and bus stops",
+        make_table(
+            ("Measure", "Number"),
+            [
+                (f"{kind.replace('_', ' ').capitalize()}: {name.replace('_', ' ')}", number)
+                for kind in ("crossings", "bus_stops")
+                for name, number in network["roadside"][kind].items()
             ],
         ),
         "## Segments without a match",
@@ -119,6 +170,14 @@ def write_report(paths: SimulationPaths) -> None:
                 for peak in summary["peaks"]
             ],
         ),
+        "## Swaraj Round",
+        "Two hours from 09:00, 13:00 and 17:00. Test cars drive one lap and include every stop "
+        "on the way. The speed of all traffic leaves out buses at stops and vehicles at the kerb.",
+        describe_ring(summary["ring"]),
+        "## Warnings by junction",
+        f"Average number per seed at the junctions with the most warnings. "
+        f"`{paths.warnings.name}` holds all.",
+        describe_warnings(summary["warnings"]),
         "## Guessed junctions",
         f"At {guessed['junctions']:,} junctions the lanes or signals rest on a guess, "
         f"{guessed['main_road_junctions']:,} of them on main roads. The list below holds the "

@@ -7,6 +7,7 @@ from simulation.errors import SimulationError
 from simulation.report import write_report
 from simulation.stages import Workflow
 from simulation.storage import load_results
+from simulation.trials import read_trials, run_trials
 
 logger = logging.getLogger("simulation")
 
@@ -31,13 +32,22 @@ def main(arguments: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     for name, (_, description) in STAGES.items():
         commands.add_parser(name, help=description)
+    trials = commands.add_parser("trials", help="compare settings on short runs")
+    trials.add_argument("names", nargs="*", help="only these trials of trials.toml")
     commands.add_parser("run", help="run every stage above in order")
-    command = parser.parse_args(arguments).command
+    chosen_arguments = parser.parse_args(arguments)
+    command = chosen_arguments.command
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s")
     logging.getLogger("alembic").setLevel(logging.WARNING)
     try:
         workflow = Workflow.create()
+        if command == "trials":
+            names = set(chosen_arguments.names)
+            if unknown := names - {trial.name for trial in read_trials()}:
+                raise SimulationError(f"Unknown trials: {', '.join(sorted(unknown))}")
+            run_trials(workflow, names or None)
+            return 0
         # The test is part of the simulate stage.
         chosen = [name for name in STAGES if name != "test"] if command == "run" else [command]
         for name in chosen:

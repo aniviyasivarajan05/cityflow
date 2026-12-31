@@ -8,7 +8,7 @@ from functools import cached_property, partial
 import numpy as np
 import pandas as pd
 
-from data_pipeline.config import NetworkPaths
+from data_pipeline.config import NetworkPaths, NetworkSettings
 from data_pipeline.errors import PipelineError
 from simulation.aggregation import (
     calculate_free_flow,
@@ -17,7 +17,13 @@ from simulation.aggregation import (
     summarise_network,
     summarise_segments,
 )
-from simulation.assumptions import END_HOUR, START_HOUR, Assumptions, read_assumptions
+from simulation.assumptions import (
+    END_HOUR,
+    INTERVAL_MINUTES,
+    START_HOUR,
+    Assumptions,
+    read_assumptions,
+)
 from simulation.config import SimulationPaths
 from simulation.demand import (
     Terminals,
@@ -25,6 +31,7 @@ from simulation.demand import (
     find_usable_edges,
     generate_reference_trips,
     generate_trips,
+    list_test_cars,
 )
 from simulation.errors import SimulationError
 from simulation.matching import (
@@ -33,6 +40,7 @@ from simulation.matching import (
     check_ring,
     check_turns,
     list_guessed_junctions,
+    list_ring,
     read_network,
 )
 from simulation.network import (
@@ -41,10 +49,30 @@ from simulation.network import (
     RoadPoint,
     StudyArea,
     convert,
+    count_links,
     read_study_area,
     write_types,
 )
-from simulation.outputs import find_longest_gridlock, read_edges, read_steps
+from simulation.outputs import (
+    find_longest_gridlock,
+    read_edges,
+    read_steps,
+    read_stops,
+    read_test_cars,
+    read_warnings,
+    subtract_stops,
+)
+from simulation.roadside import (
+    Crossing,
+    Place,
+    add_stops,
+    download_places,
+    find_bus_stops,
+    find_crossings,
+    get_places_paths,
+    measure_crossing,
+    read_places,
+)
 from simulation.runner import (
     RunFolder,
     estimate_minutes,
@@ -64,6 +92,8 @@ MOST_MINUTES = 60
 TEST_START, TEST_END = 9 * 3600, 9 * 3600 + 40 * 60
 TEST_RUNS = 6
 REFERENCE_SEED = 100
+# Junctions listed for each kind of warning. warnings.csv holds all.
+MOST_LISTED = 10
 
 
 @dataclass
@@ -97,11 +127,44 @@ class Workflow:
         }
 
     @cached_property
+    def places(self) -> list[Place]:
+        """Mapped bus stops and crossings. They are requested once and then kept."""
+        path, details = get_places_paths(self.network_paths)
+        download_places(NetworkSettings(), path, details, self.assumptions.study_area)
+        return read_places(path)
+
+    @cached_property
+    def roadside(self) -> dict:
+        return read_json(self.paths.roadside)
+
+    @cached_property
+    def signals(self) -> dict[str, tuple[int, float, bool]]:
+        """Lanes, seconds and importance of each crossing, by its number in SUMO."""
+        return {
+            row["signal"]: (row["links"], row["seconds"], row["central"])
+            for row in self.roadside["crossings"]
+        }
+
+    @cached_property
+    def ring(self) -> list[str]:
+        """The edges of the ring for a lap, which starts on the longest one."""
+        edges = list_ring(self.matcher.network, self.matcher, RING_NAME)
+        lengths = [self.matcher.network.edges[edge].length_m for edge in edges]
+        start = int(np.argmax(lengths)) if edges else 0
+        return edges[start:] + edges[:start]
+
+    def make_trips(self, seed: int) -> pd.DataFrame:
+        trips = generate_trips(self.terminals, self.assumptions, seed)
+        stops = self.roadside["bus_stops"]
+        return add_stops(trips, self.matcher, stops, self.assumptions, seed)
+
+    @cached_property
     def version(self) -> str:
         """Identifies the roads, the assumptions and the program behind a result."""
         parts = [
             self.paths.osm.read_bytes(),
             self.paths.types.read_bytes(),
+            self.paths.roadside.read_bytes(),
             " ".join(NETCONVERT_OPTIONS).encode(),
             self.assumptions.version.encode(),
             get_version().encode(),
@@ -123,12 +186,27 @@ class Workflow:
 
     def network(self) -> None:
         """Convert the roads, match the edges and check the result."""
-        writer = OsmWriter(self.study)
+        crossings, found = find_crossings(self.study, self.places, self.assumptions)
+        by_segment: dict[int, list[float]] = {}
+        for crossing in crossings:
+            by_segment.setdefault(crossing.segment, []).append(crossing.position_m)
+        parking = self.assumptions["roadside.parking_lane_streets"]
+        writer = OsmWriter(self.study, by_segment, parking, self.assumptions.speed_factors)
         writer.write(self.paths.osm)
-        write_types(self.paths.types, self.assumptions["demand.heavy_vehicle_classes"])
-        seconds = convert(self.paths.osm, self.paths.types, self.paths.net, writer.gate_ends)
-        self.__dict__.pop("matcher", None)
+        width = self.assumptions["network.lane_width_m"]
+        write_types(self.paths.types, self.assumptions["demand.heavy_vehicle_classes"], width)
+        seconds = convert(
+            self.paths.osm,
+            self.paths.types,
+            self.paths.net,
+            writer.gate_ends,
+            writer.crossing_nodes.values(),
+            self.assumptions["network.open_lanes_below_m"],
+        )
+        for name in ("matcher", "terminals", "roadside", "signals", "ring", "version"):
+            self.__dict__.pop(name, None)
         matcher, network = self.matcher, self.matcher.network
+        roadside = self.describe_roadside(crossings, writer, found)
         guessed = list_guessed_junctions(network, matcher)
         pd.DataFrame(guessed).to_csv(self.paths.guessed_junctions, index=False)
         towards, onwards = find_usable_edges(network, "passenger")
@@ -150,6 +228,7 @@ class Workflow:
                 access: sum(gate.access == access for gate in gates)
                 for access in ("open", "closed", "unclear")
             },
+            "roadside": roadside,
             "unusable_edges": len(network.edges) - len(towards & onwards),
             "guessed": {
                 "junctions": len(guessed),
@@ -169,6 +248,42 @@ class Workflow:
             100 * matching["matched_length_share"],
         )
 
+    def describe_roadside(
+        self, crossings: list[Crossing], writer: OsmWriter, found: dict[str, int]
+    ) -> dict:
+        """Save the crossings and bus stops, and return how many were used."""
+        segments = {segment.id: segment for segment in self.study.segments}
+        width = self.assumptions["network.lane_width_m"]
+        links = count_links(self.paths.net)
+        rows, lost = [], 0
+        for crossing in crossings:
+            node = writer.crossing_nodes.get((crossing.segment, crossing.position_m))
+            signal = str(node)
+            if signal not in links:
+                lost += 1
+                continue
+            rows.append(
+                {
+                    "signal": signal,
+                    "links": links[signal],
+                    "seconds": round(measure_crossing(segments[crossing.segment], width), 1),
+                    "central": crossing.central,
+                    "mapped": crossing.mapped,
+                    "segment": crossing.segment,
+                    "position_m": round(crossing.position_m, 1),
+                }
+            )
+        stops, stop_counts = find_bus_stops(self.matcher, self.places, self.assumptions)
+        if not self.assumptions["roadside.bus_dwell_seconds"]:
+            stops = {}
+        write_json(self.paths.roadside, {"crossings": rows, "bus_stops": stops})
+        details = get_places_paths(self.network_paths)[1]
+        return {
+            "crossings": found | {"used": len(rows), "lost": lost},
+            "bus_stops": stop_counts,
+            "data_date": read_json(details)["data_date"] if details.exists() else None,
+        }
+
     def is_inside(self, point: RoadPoint) -> bool:
         return any(
             point.segment_id == segment.id or point.junction_id in (segment.start, segment.end)
@@ -180,7 +295,7 @@ class Workflow:
         jobs = []
         for number in range(TEST_RUNS):
             seed = 900 + number
-            trips = generate_trips(self.terminals, self.assumptions, seed)
+            trips = self.make_trips(seed)
             chosen = trips[trips["depart"].between(TEST_START, TEST_END)]
             jobs.append(
                 partial(
@@ -193,6 +308,7 @@ class Workflow:
                     TEST_START,
                     TEST_END,
                     TEST_START,
+                    signals=self.signals,
                 )
             )
         tests = run_parallel(jobs)
@@ -245,10 +361,13 @@ class Workflow:
                 None,
                 0,
                 None,
+                # Free flow means a road without people, stops or other traffic.
+                signals=self.signals,
+                people=False,
             )
         ]
         for seed in self.assumptions.seeds:
-            trips = generate_trips(self.terminals, self.assumptions, seed)
+            trips = self.make_trips(seed)
             jobs.append(
                 partial(
                     simulate_day,
@@ -257,6 +376,8 @@ class Workflow:
                     trips,
                     self.assumptions,
                     seed,
+                    self.signals,
+                    list_test_cars(self.ring, self.assumptions),
                 )
             )
         run_parallel(jobs)
@@ -268,12 +389,16 @@ class Workflow:
         free_flow = calculate_free_flow(read_edges(reference.edges), matches)
         segments = {s.id: s for s in self.study.segments}
         lengths = pd.Series({number: s.length_m for number, s in segments.items()})
-        seeds, runs = [], []
+        seeds, runs, laps, warnings = [], [], [], []
         for seed in self.assumptions.seeds:
             folder = self.get_folder(f"seed-{seed}")
             result = read_json(folder.result)
-            rows = combine_edges(read_edges(folder.edges), matches)
-            seeds.append(calculate_seed(rows, free_flow))
+            stops = read_stops(folder.stops, INTERVAL_MINUTES)
+            edges = subtract_stops(read_edges(folder.edges), stops)
+            seeds.append(calculate_seed(combine_edges(edges, matches), free_flow))
+            laps.append(read_test_cars(folder.test_cars))
+            vehicles = generate_trips(self.terminals, self.assumptions, seed)["vehicle"]
+            warnings.append(read_warnings(folder.log, vehicles))
             runs.append(self.describe_seed(result, read_steps(folder.steps)))
         few = self.assumptions["results.few_vehicles"]
         table = summarise_segments(seeds)
@@ -318,7 +443,8 @@ class Workflow:
                 ),
             },
             "peaks": describe_peaks(area),
-            "ring": self.describe_ring(table),
+            "ring": self.describe_ring(seeds, laps),
+            "warnings": self.describe_warnings(warnings),
             "assumptions": self.assumptions.to_list(),
         }
         write_json(self.paths.summary, summary)
@@ -333,6 +459,8 @@ class Workflow:
             "seed": result["seed"],
             "wall_seconds": result["wall_seconds"],
             "requested": result["requested"],
+            "test_cars": result["test_cars"],
+            "crossing_groups": result["crossing_groups"],
             "inserted": statistics["inserted"],
             "never_entered": result["requested"] - statistics["inserted"],
             "unfinished": statistics["running"],
@@ -361,23 +489,94 @@ class Workflow:
             self.paths.segments, index=False
         )
 
-    def describe_ring(self, table: pd.DataFrame) -> list[dict]:
-        """Speed and busiest hour on the ring, for comparison with published values."""
-        ring = [s for s in self.study.segments if s.name == RING_NAME]
-        rows = table[table["segment_id"].isin([s.id for s in ring])]
+    def describe_ring(self, seeds: list[pd.DataFrame], laps: list[pd.DataFrame]) -> list[dict]:
+        """Speeds on the ring, for comparison with published values.
+
+        The journey speed of the test cars is measured like in a speed and delay survey: the
+        length of the ring divided by the time for a lap, with every stop on the way. The
+        speed of all traffic is the distance driven by all vehicles divided by their time.
+        """
+        ring = [s.id for s in self.study.segments if s.name == RING_NAME]
         result = []
         for name, (first, last) in PEAKS.items():
-            part = rows[rows["minute"].between(first, last - 1)]
-            hourly = part.groupby("segment_id")["vehicles"].mean() * 4
-            speed = np.average(part["speed_kmh"], weights=part["vehicles"])
+            cars, traffic, busiest = [], [], []
+            for seed, lap in zip(seeds, laps, strict=True):
+                part = lap[lap["minute"].between(first, last - 1)]
+                if len(part):
+                    # Laps have the same length, so times are averaged and not speeds.
+                    cars.append(len(part) / (1 / part["journey_kmh"]).sum())
+                rows = seed.reset_index()
+                rows = rows[rows["segment_id"].isin(ring) & rows["minute"].between(first, last - 1)]
+                if rows["seconds"].sum():
+                    traffic.append(3.6 * rows["metres"].sum() / rows["seconds"].sum())
+                busiest.append(4 * rows.groupby("segment_id")["vehicles"].mean().max())
             result.append(
                 {
                     "peak": name,
-                    "speed_kmh": float(speed),
-                    "busiest_vehicles_per_hour": float(hourly.max()),
+                    "laps": int(sum(lap["minute"].between(first, last - 1).sum() for lap in laps)),
+                    **describe_spread("journey_kmh", cars),
+                    **describe_spread("speed_kmh", traffic),
+                    "busiest_vehicles_per_hour": float(np.mean(busiest)),
                 }
             )
         return result
+
+    def describe_warnings(self, warnings: list[pd.DataFrame]) -> list[dict]:
+        """Average number per seed by junction, reason and vehicle type, most frequent first."""
+        rows = pd.concat(warnings, ignore_index=True)
+        rows["junction"] = rows["lane"].map(self.matcher.network.find_junction)
+        keys = ["kind", "reason", "junction", "vehicles"]
+        counts = rows.groupby(keys).size().div(len(warnings)).rename("per_seed").reset_index()
+        places = {name: self.locate(name) for name in counts["junction"].unique()}
+        for column in ("roads", "latitude", "longitude"):
+            counts[column] = [places[name][column] for name in counts["junction"]]
+        counts = counts.sort_values(["kind", "per_seed", *keys[1:]], ascending=False)
+        counts.to_csv(self.paths.warnings, index=False)
+        by_junction = counts.groupby(["kind", "junction"])["per_seed"].sum()
+        result = []
+        for kind, group in by_junction.groupby(level="kind"):
+            for (_, name), number in group.nlargest(MOST_LISTED).items():
+                part = counts[(counts["kind"] == kind) & (counts["junction"] == name)]
+                result.append(
+                    {
+                        "kind": kind,
+                        "junction": name,
+                        **places[name],
+                        "per_seed": float(number),
+                        "reasons": sum_up(part, "reason"),
+                        "vehicles": sum_up(part, "vehicles"),
+                    }
+                )
+        return result
+
+    def locate(self, junction: str) -> dict:
+        network, matcher = self.matcher.network, self.matcher
+        place = network.junctions[junction]
+        longitude, latitude = matcher.projection.to_degrees(place.x, place.y)
+        numbers = {
+            matcher.matches[edge.id].segment
+            for edge in network.edges.values()
+            if junction in (edge.start, edge.end)
+        }
+        names = {matcher.segments[n].name for n in numbers if n is not None} - {None}
+        return {
+            "roads": ", ".join(sorted(names)) or "unnamed roads",
+            "latitude": round(latitude, 5),
+            "longitude": round(longitude, 5),
+        }
+
+
+def describe_spread(name: str, values: list[float]) -> dict[str, float | None]:
+    """Average over the seeds and the standard deviation between them."""
+    if not values:
+        return {name: None, f"{name}_sd": None}
+    spread = float(np.std(values, ddof=1)) if len(values) > 1 else None
+    return {name: float(np.mean(values)), f"{name}_sd": spread}
+
+
+def sum_up(rows: pd.DataFrame, column: str) -> dict[str, float]:
+    totals = rows.groupby(column)["per_seed"].sum().sort_values(ascending=False)
+    return {str(name): round(float(value), 1) for name, value in totals.items()}
 
 
 PEAKS = {

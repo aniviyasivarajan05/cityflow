@@ -7,13 +7,14 @@ from sqlalchemy import Engine, text
 from conftest import SHA256, change
 from data_pipeline.storage.postgres import open_transaction
 from simulation import __main__ as cli
-from simulation import stages
+from simulation import stages, trials
 from simulation.aggregation import MINUTES
+from simulation.assumptions import check, read_assumptions
+from simulation.demand import generate_trips, list_test_cars
 from simulation.errors import SimulationError
 from simulation.outputs import read_edges
 from simulation.report import write_report
 from simulation.runner import RunFolder, estimate_minutes, simulate_day
-from simulation.demand import generate_trips
 from simulation.stages import Workflow
 from simulation.state import read_json
 from simulation.storage import load_results
@@ -87,7 +88,10 @@ def test_the_summary_reports_problems(workflow: Workflow) -> None:
     assert [run["seed"] for run in summary["seeds"]] == [1, 2]
     for run in summary["seeds"]:
         assert run["requested"] == run["inserted"] + run["never_entered"]
-        assert run["requested"] == run["demand"]["trips"] + run["demand"]["warm_up_trips"]
+        trips = run["demand"]["trips"] + run["demand"]["warm_up_trips"]
+        # The test cars are not part of the demand.
+        assert run["requested"] == trips + run["test_cars"]
+        assert run["crossing_groups"] > 0
         for name in ("teleported", "collisions", "unfinished", "gridlock_minutes"):
             assert run[name] >= 0
     assert summary["network"]["ring"]["clockwise"]
@@ -95,9 +99,12 @@ def test_the_summary_reports_problems(workflow: Workflow) -> None:
 
 
 def test_the_same_seed_gives_the_same_traffic(workflow: Workflow, tmp_path: Path) -> None:
-    trips = generate_trips(workflow.terminals, workflow.assumptions, 1)
+    trips = workflow.make_trips(1)
     folder = RunFolder(tmp_path / "again")
-    simulate_day(workflow.paths.net, folder, trips, workflow.assumptions, 1)
+    cars = list_test_cars(workflow.ring, workflow.assumptions)
+    simulate_day(
+        workflow.paths.net, folder, trips, workflow.assumptions, 1, workflow.signals, cars
+    )
     first = read_edges(workflow.get_folder("seed-1").edges)
     pd.testing.assert_frame_equal(first, read_edges(folder.edges))
     assert not first.equals(read_edges(workflow.get_folder("seed-2").edges))
@@ -194,3 +201,61 @@ def test_the_command_reports_missing_results(
     )
     monkeypatch.setattr(Workflow, "create", lambda: empty)
     assert cli.main(["load"]) == 1
+
+
+def test_test_cars_measure_the_ring(workflow: Workflow) -> None:
+    peaks = {row["peak"]: row for row in read_json(workflow.paths.summary)["ring"]}
+    assert set(peaks) == {"morning", "midday", "evening"}
+    for row in peaks.values():
+        assert row["laps"] == 4  # Two hours with one car an hour, for two seeds
+        assert 0 < row["journey_kmh"] < 60
+        assert row["journey_kmh_sd"] is not None
+
+
+def test_the_report_shows_the_ring_and_the_warnings(workflow: Workflow) -> None:
+    write_report(workflow.paths)
+    text = workflow.paths.report.read_text(encoding="utf-8")
+    for title in ("Swaraj Round", "Warnings by junction", "Crossings and bus stops"):
+        assert f"## {title}" in text
+    assert "Journey speed of test cars" in text
+
+
+def test_warnings_are_listed_by_junction(workflow: Workflow) -> None:
+    lane = next(iter(workflow.matcher.network.edges)) + "_0"
+    rows = pd.DataFrame(
+        [("teleport", "yield", "car", lane), ("teleport", "jam", "car", lane)] * 2,
+        columns=["kind", "reason", "vehicles", "lane"],
+    )
+    listed = workflow.describe_warnings([rows, rows.head(0)])
+    assert len(listed) == 1
+    assert listed[0]["per_seed"] == 2
+    assert listed[0]["reasons"] == {"jam": 1, "yield": 1}
+    assert len(pd.read_csv(workflow.paths.warnings)) == 2
+    workflow.summarise()  # Restores the list of the real runs
+
+
+def test_every_trial_changes_known_assumptions() -> None:
+    known = read_assumptions()
+    for trial in trials.read_trials():
+        check(trials.apply_changes(known, trial.change))
+
+
+def test_a_trial_replaces_only_the_named_entries() -> None:
+    known = read_assumptions()
+    changed = trials.apply_changes(known, {"demand.shopping_streets": {"factor": 9.0}})
+    before, after = (a["demand.shopping_streets"] for a in (known, changed))
+    assert after == before | {"factor": 9.0}
+    with pytest.raises(SimulationError, match="unknown assumption"):
+        trials.apply_changes(known, {"demand.unknown": 1})
+
+
+def test_a_trial_reports_speeds_and_problems(
+    workflow: Workflow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trial = trials.Trial("busier", "demand", "More trips", {"demand.daily_trips": 1500}, (1,))
+    monkeypatch.setattr(trials, "read_trials", lambda: [trial])
+    results = trials.run_trials(workflow)
+    assert results == read_json(workflow.paths.trials / "results.json")
+    assert results[0]["change"] == {"demand.daily_trips": 1500}
+    assert results[0]["area_kmh"] > 0
+    assert results[0]["emergency_stops"] >= 0

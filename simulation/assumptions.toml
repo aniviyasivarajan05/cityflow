@@ -14,6 +14,22 @@ basis = "assumed"
 reason = "Centre of Swaraj Round. The radius takes in the ring, the inner ring road and the start of all main roads out of the city"
 
 [[assumption]]
+key = "network.lane_width_m"
+label = "Width of a lane in metres"
+value = 3.5
+basis = "sourced"
+reason = "Half of the carriageway width of 7 to 8 m, surveyed on two main roads in Thrissur in 2004. Two-way roads with one lane in total are divided in half"
+source = "https://www.adb.org/sites/default/files/project-documents//32300-02-thrissur-ind-tacr.pdf"
+source_title = "ADB TA 4106-IND, City Report Thrissur, table 9-18"
+
+[[assumption]]
+key = "network.open_lanes_below_m"
+label = "Length of short connecting roads on which every lane leads to every exit, in metres"
+value = 30
+basis = "assumed"
+reason = "Lane markings are not mapped. Vehicles cannot change lanes within a few metres, so a lane that is closed to an exit there would trap them"
+
+[[assumption]]
 key = "demand.daily_trips"
 label = "Motor vehicle trips from 06:00 to 22:00"
 value = 90000
@@ -75,7 +91,7 @@ key = "demand.through_share_other"
 label = "Share of through trips of other vehicles"
 value = { two_wheeler = 0.12, autorickshaw = 0.05, bus = 1.0 }
 basis = "assumed"
-reason = "Two-wheelers and autorickshaws make shorter trips. Buses cross the area on main roads without stops, as no stops or timetables are modelled"
+reason = "Two-wheelers and autorickshaws make shorter trips. Buses cross the area on main roads. No timetables or bus routes are modelled"
 
 [[assumption]]
 key = "demand.local_directions"
@@ -97,6 +113,13 @@ label = "Attraction of the centre for local trips"
 value = { radius_m = 700, factor = 2.0 }
 basis = "assumed"
 reason = "Shops and offices concentrate around Swaraj Round. Otherwise, trips start and end in proportion to the length of the roads"
+
+[[assumption]]
+key = "demand.shopping_streets"
+label = "Additional attraction of streets with many shops and roadside parking"
+value = { names = ["Swaraj Round", "Municipal Office Road", "High Road"], factor = 6.0 }
+basis = "assumed"
+reason = "The city report of 2004 names these streets as the main places for roadside parking. More of the same number of trips start and end there. Adjusted so that the journey speed on Swaraj Round lies between the two values of the survey of 2004, which therefore cannot confirm the result"
 
 [[assumption]]
 key = "demand.shortest_trip_m"
@@ -143,6 +166,20 @@ basis = "assumed"
 reason = "Lets two-wheelers and autorickshaws ride side by side and filter past queues, as in mixed traffic"
 
 [[assumption]]
+key = "vehicles.junctions"
+label = "Gap accepted at junctions in seconds, and share of drivers who pull out in front of slow vehicles, with their highest speed in m/s"
+value = { jmTimegapMinor = 0.5, jmIgnoreFoeProb = 0.1, jmIgnoreFoeSpeed = 4 }
+basis = "assumed"
+reason = "Drivers in dense mixed traffic push into small gaps. With the defaults of SUMO, vehicles waited at a few junctions without signals until they had to be moved on"
+
+[[assumption]]
+key = "vehicles.impatience_seconds"
+label = "Waiting time after which drivers accept the smallest gaps, in seconds"
+value = 30
+basis = "assumed"
+reason = "Drivers who have waited long push in. The default of SUMO is 180 seconds, with which more vehicles had to be moved on"
+
+[[assumption]]
 key = "routes.informed_share"
 label = "Share of drivers who avoid queues"
 value = 0.7
@@ -155,6 +192,69 @@ label = "Variation in the choice of routes"
 value = 1.3
 basis = "assumed"
 reason = "Each driver misjudges travel times by up to 30%, so trips do not all use the same road"
+
+[[assumption]]
+key = "routes.main_road_preference"
+label = "Preference for main roads when choosing a route"
+value = 0.0
+basis = "assumed"
+reason = "0 means that it is not used and only travel times count. A preference was tried and led to longer queues"
+
+[[assumption]]
+key = "roadside.central_streets"
+label = "Central streets with additional crossings"
+value = ["Swaraj Round", "Municipal Office Road", "High Road", "Mahatma Gandhi Road", "Kuruppam Road", "Palace Road", "Thrissur - Shornur Road"]
+basis = "assumed"
+reason = "Swaraj Round and the shopping streets that lead to it. People cross there in many places and not only at mapped crossings"
+
+[[assumption]]
+key = "roadside.assumed_crossing_spacing_m"
+label = "Distance between additional crossings on these streets, in metres"
+value = 75
+basis = "assumed"
+reason = "Added only where no crossing is mapped nearby, because people cross almost anywhere on these streets. Adjusted so that the journey speed on Swaraj Round lies between the two values of the survey of 2004, which therefore cannot confirm the result"
+
+[[assumption]]
+key = "roadside.crossing_groups_per_hour"
+label = "Groups of people that hold up traffic at each central crossing in the busiest hour"
+value = 160
+basis = "assumed"
+reason = "One group in about 22 seconds. Follows the hourly profile of the trips. A group keeps the road for the time to walk across it at 1.2 m/s and 3 seconds more. Adjusted so that the journey speed on Swaraj Round lies between the two values of the survey of 2004, which therefore cannot confirm the result"
+
+[[assumption]]
+key = "roadside.crossing_share_outside_centre"
+label = "Share of these groups at crossings outside the centre"
+value = 0.4
+basis = "assumed"
+reason = "Fewer shops and bus stops than around Swaraj Round"
+
+[[assumption]]
+key = "roadside.bus_dwell_seconds"
+label = "Average time of a bus at a stop, in seconds"
+value = 25
+basis = "assumed"
+reason = "Buses call at every mapped stop on their way and stand in the outermost lane, because the city report of 2004 found no planned bus bays. Between 8 seconds and four times the average"
+
+[[assumption]]
+key = "roadside.kerb_seconds"
+label = "Average time for which a vehicle blocks the outermost lane to park, pull out or let people in and out, in seconds"
+value = { two_wheeler = 5, autorickshaw = 20, car = 15, truck = 30 }
+basis = "assumed"
+reason = "At the start and end of trips on main roads within 700 m of the centre. Parked vehicles themselves are not simulated"
+
+[[assumption]]
+key = "roadside.parking_lane_streets"
+label = "Streets on which parked vehicles take one lane"
+value = ["Swaraj Round"]
+basis = "assumed"
+reason = "Three lanes are mapped. Reports of 2004 and 2013 describe roadside parking all around the ring, so two are left for driving"
+
+[[assumption]]
+key = "roadside.speed_factor"
+label = "Share of the speed limit that drivers aim for on central streets"
+value = { names = ["Swaraj Round", "Municipal Office Road", "High Road", "Mahatma Gandhi Road", "Kuruppam Road", "Palace Road"], factor = 1.0 }
+basis = "assumed"
+reason = "1 means that it is not used. A lower factor was tried, but drivers then avoided Swaraj Round, which lost up to half of its traffic. Crossings and stops slow it down instead"
 
 [[assumption]]
 key = "runs.warm_up_minutes"
@@ -176,6 +276,13 @@ label = "Waiting time after which a blocked vehicle is moved on"
 value = 300
 basis = "assumed"
 reason = "Default of SUMO. Vehicles that are moved are counted as a problem of the simulation"
+
+[[assumption]]
+key = "runs.test_car_minutes"
+label = "Minutes between test cars that drive one lap of Swaraj Round"
+value = 10
+basis = "assumed"
+reason = "They measure the journey speed in the same way as a speed and delay survey and are not part of the demand"
 
 [[assumption]]
 key = "results.few_vehicles"

@@ -17,6 +17,10 @@ from simulation.outputs import (
     read_edges,
     read_statistics,
     read_steps,
+    read_stops,
+    read_test_cars,
+    read_warnings,
+    subtract_stops,
 )
 
 EDGES = """<meandata>
@@ -158,3 +162,59 @@ def test_congestion_ignores_roads_with_few_vehicles() -> None:
 def test_free_flow_leaves_out_unvisited_roads(edges: pd.DataFrame) -> None:
     speeds = calculate_free_flow(edges[edges["minute"] == 360], MATCHES)
     assert speeds.to_dict() == {1: pytest.approx(24)}
+
+
+def test_time_at_a_stop_is_divided_between_intervals_and_left_out(
+    tmp_path: Path, edges: pd.DataFrame
+) -> None:
+    path = tmp_path / "stops.xml"
+    path.write_text(
+        '<stops><stopinfo id="1" lane="10_0" started="22480.00" ended="22510.00"/>'
+        '<stopinfo id="2" lane="10_0" started="21700.00" ended="21710.00"/></stops>',
+        encoding="utf-8",
+    )
+    stops = read_stops(path, 15)
+    assert stops.set_index(["edge", "minute"])["stopped_s"].to_dict() == {
+        ("10", 360): 30,
+        ("10", 375): 10,
+    }
+    driving = subtract_stops(edges, stops)
+    assert driving["seconds"].tolist() == [70, 50, 0]
+    # The distance and the waiting time of others stay.
+    assert driving["metres"].tolist() == edges["metres"].tolist()
+    assert driving["waiting_s"].tolist() == edges["waiting_s"].tolist()
+
+
+def test_the_journey_speed_includes_every_stop(tmp_path: Path) -> None:
+    path = tmp_path / "test-cars.xml"
+    path.write_text(
+        '<routes><vehicle id="test_car-600" depart="36000.00" arrival="36360.00" '
+        'routeLength="1800.00"/><vehicle id="test_car-610" depart="36600.00" '
+        'routeLength="1800.00"/></routes>',
+        encoding="utf-8",
+    )
+    laps = read_test_cars(path)
+    # 1.8 km in 6 minutes. The lap that was not finished has no speed.
+    assert laps.to_dict("records") == [
+        {"minute": 600, "length_m": 1800, "journey_kmh": pytest.approx(18)}
+    ]
+
+
+def test_warnings_name_the_lane_the_reason_and_the_vehicles(tmp_path: Path) -> None:
+    path = tmp_path / "sumo.log"
+    path.write_text(
+        "Warning: Vehicle '0'; junction collision with vehicle '1', lane=':5_3_0', gap=-1.\n"
+        "Warning: Vehicle '2'; side collision with vehicle '0', lane='10_0', gap=-1.\n"
+        "Warning: Teleporting vehicle '1'; waited too long (yield), lane='10_0', time=1.\n"
+        "Warning: Vehicle '1' ends teleporting on edge '20', time=2.\n"
+        "Warning: Vehicle 'test_car-600' performs emergency stop at the end of lane '10_1' "
+        "because there is no connection to the next edge (decel=-9), time=3.\n",
+        encoding="utf-8",
+    )
+    rows = read_warnings(path, pd.Series(["two_wheeler", "car", "bus"]))
+    assert rows.to_numpy().tolist() == [
+        ["overlap", "in a junction", "car and two_wheeler", ":5_3_0"],
+        ["overlap", "on a road", "bus and two_wheeler", "10_0"],
+        ["teleport", "yield", "car", "10_0"],
+        ["emergency stop", "lane without the next turn", "car", "10_1"],
+    ]

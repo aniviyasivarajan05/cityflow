@@ -28,6 +28,11 @@ class SimulationPaths:
         return self.network / "area.net.xml"
 
     @property
+    def roadside(self) -> Path:
+        """Crossings and bus stops as used in the simulation."""
+        return self.network / "roadside.json"
+
+    @property
     def segments(self) -> Path:
         """Stored segments of the study area with the outcome of the matching."""
         return self.network / "segments.parquet"
@@ -60,6 +65,16 @@ class SimulationPaths:
     @property
     def network_intervals(self) -> Path:
         return self.results / "network-intervals.parquet"
+
+    @property
+    def warnings(self) -> Path:
+        """Overlaps, stuck vehicles and emergency stops by junction and vehicle type."""
+        return self.results / "warnings.csv"
+
+    @property
+    def trials(self) -> Path:
+        """Short runs with other settings."""
+        return self.root / "trials"
 
     @property
     def summary(self) -> Path:

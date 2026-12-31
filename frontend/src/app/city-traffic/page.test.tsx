@@ -203,6 +203,8 @@ test("names problems, assumptions, sources and licences", async () => {
   expect(quality.getByText("12 to 31")).toBeTruthy();
   expect(quality.getByText("0 to 3")).toBeTruthy();
   expect(quality.getByText("99%")).toBeTruthy();
+  expect(screen.getByText(/adjusted to a speed survey on Swaraj Round from 2004/)).toBeTruthy();
+  expect(screen.getByText(/Road works, weather and events are not simulated/)).toBeTruthy();
 
   const assumptions = getPanel("Assumptions");
   expect(assumptions.getByText(/1 of 2 rest on a publication/)).toBeTruthy();

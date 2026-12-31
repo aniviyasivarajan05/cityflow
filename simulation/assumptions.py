@@ -61,6 +61,12 @@ class Assumptions:
         return self.merge("vehicles.sizes_observed", "vehicles.sizes_other")
 
     @property
+    def speed_factors(self) -> dict[str, float]:
+        """Share of the stored speed that drivers aim for, by street."""
+        entry = self["roadside.speed_factor"]
+        return {name: entry["factor"] for name in entry["names"]}
+
+    @property
     def start_seconds(self) -> int:
         """Start of the simulation, which includes the warm-up."""
         return START_HOUR * 3600 - self["runs.warm_up_minutes"] * 60

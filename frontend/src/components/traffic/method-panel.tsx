@@ -57,7 +57,9 @@ export function AssumptionsPanel({ info }: { info: SimulationInfo }) {
       <p className="p-4">
         There are no traffic counts for the area, so the number, times, routes and kinds of
         vehicles are assumptions. {sourced} of {info.assumptions.length} rest on a
-        publication, partly old or about another place. The others are judgement.
+        publication, partly old or about another place. The others are judgement. Some were
+        adjusted to a speed survey on Swaraj Round from 2004, so the survey cannot confirm the
+        results.
       </p>
       <details className="border-t border-line">
         <summary className="cursor-pointer px-4 py-2 font-medium -outline-offset-2">
@@ -111,8 +113,9 @@ export function SourceFooter({ info }: { info: SimulationInfo }) {
       </p>
       <p>
         Congested means slower than {formatPercent(info.congestion_ratio)} of free flow.
-        Free flow is the average speed on almost empty roads in the simulation. Pedestrians,
-        parking, bus stops, road works and weather are not simulated.
+        Free flow is the average speed on almost empty roads in the simulation. People
+        crossing main roads, buses at stops and vehicles stopping at the kerb hold up traffic
+        in assumed numbers. Road works, weather and events are not simulated.
       </p>
     </footer>
   );

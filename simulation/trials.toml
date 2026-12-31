@@ -1,0 +1,355 @@
+# Short runs of the evening peak with other settings. `python -m simulation trials` runs them.
+# Every setting that was tried is kept here, also those that were not chosen. `change` names
+# the values that differ from `start`, the first set of values with all causes.
+
+[start]
+"network.lane_width_m" = 3.5
+"network.open_lanes_below_m" = 30
+"demand.shopping_streets" = { factor = 3.0 }
+"roadside.crossing_groups_per_hour" = 40
+"roadside.assumed_crossing_spacing_m" = 150
+"roadside.bus_dwell_seconds" = 25
+"roadside.kerb_seconds" = { two_wheeler = 5, autorickshaw = 20, car = 15, truck = 30 }
+"roadside.parking_lane_streets" = ["Swaraj Round"]
+"roadside.speed_factor" = { factor = 1.0 }
+"routes.main_road_preference" = 0.0
+"vehicles.impatience_seconds" = 180
+"vehicles.junctions" = { jmTimegapMinor = 1.0 }
+
+[[trial]]
+name = "earlier"
+group = "causes"
+description = "Earlier version without causes at the roadside"
+seeds = [101, 102]
+[trial.change]
+"network.lane_width_m" = 3.2
+"network.open_lanes_below_m" = 0
+"demand.shopping_streets" = { names = [], factor = 1.0 }
+"roadside.crossing_groups_per_hour" = 0
+"roadside.bus_dwell_seconds" = 0
+"roadside.kerb_seconds" = { two_wheeler = 0, autorickshaw = 0, car = 0, truck = 0 }
+"roadside.parking_lane_streets" = []
+
+[[trial]]
+name = "network-only"
+group = "causes"
+description = "Wider lanes and open lanes on short roads, no causes at the roadside"
+seeds = [101, 102]
+[trial.change]
+"demand.shopping_streets" = { names = [], factor = 1.0 }
+"roadside.crossing_groups_per_hour" = 0
+"roadside.bus_dwell_seconds" = 0
+"roadside.kerb_seconds" = { two_wheeler = 0, autorickshaw = 0, car = 0, truck = 0 }
+"roadside.parking_lane_streets" = []
+
+[[trial]]
+name = "all-causes"
+group = "causes"
+description = "All causes at the roadside with the first assumptions"
+seeds = [101, 102]
+[trial.change]
+
+[[trial]]
+name = "people-80"
+group = "ring"
+description = "80 instead of 40 groups per hour at each central crossing"
+seeds = [101, 102]
+[trial.change]
+"roadside.crossing_groups_per_hour" = 80
+
+[[trial]]
+name = "people-80-every-100-m"
+group = "ring"
+description = "80 groups and additional crossings every 100 m"
+seeds = [101, 102]
+[trial.change]
+"roadside.crossing_groups_per_hour" = 80
+"roadside.assumed_crossing_spacing_m" = 100
+
+[[trial]]
+name = "more-kerb-stops"
+group = "ring"
+description = "Twice the attraction of the shopping streets, so more vehicles stop there"
+seeds = [101, 102]
+[trial.change]
+"demand.shopping_streets" = { factor = 6.0 }
+
+[[trial]]
+name = "speed-60-percent"
+group = "ring"
+description = "Drivers aim for 60% of the speed limit on six central streets"
+seeds = [101, 102]
+[trial.change]
+"roadside.speed_factor" = { factor = 0.6 }
+
+[[trial]]
+name = "impatience-60"
+group = "junctions"
+description = "Drivers accept the smallest gaps after 60 instead of 180 seconds"
+seeds = [101, 102]
+[trial.change]
+"vehicles.impatience_seconds" = 60
+
+[[trial]]
+name = "impatience-60-gaps-half"
+group = "junctions"
+description = "Also half the usual gap to vehicles with priority"
+seeds = [101, 102]
+[trial.change]
+"vehicles.impatience_seconds" = 60
+"vehicles.junctions" = { jmTimegapMinor = 0.5 }
+
+[[trial]]
+name = "combined-a"
+group = "combined"
+description = "60 groups, crossings every 100 m, full speed"
+seeds = [101, 102]
+[trial.change]
+"vehicles.impatience_seconds" = 60
+"vehicles.junctions" = { jmTimegapMinor = 0.5 }
+"roadside.crossing_groups_per_hour" = 60
+"roadside.assumed_crossing_spacing_m" = 100
+"roadside.speed_factor" = { factor = 1.0 }
+
+[[trial]]
+name = "combined-b"
+group = "combined"
+description = "60 groups, crossings every 100 m, 70% of the speed limit"
+seeds = [101, 102]
+[trial.change]
+"vehicles.impatience_seconds" = 60
+"vehicles.junctions" = { jmTimegapMinor = 0.5 }
+"roadside.crossing_groups_per_hour" = 60
+"roadside.assumed_crossing_spacing_m" = 100
+"roadside.speed_factor" = { factor = 0.7 }
+
+[[trial]]
+name = "combined-c"
+group = "combined"
+description = "60 groups, crossings every 100 m, 60% of the speed limit"
+seeds = [101, 102]
+[trial.change]
+"vehicles.impatience_seconds" = 60
+"vehicles.junctions" = { jmTimegapMinor = 0.5 }
+"roadside.crossing_groups_per_hour" = 60
+"roadside.assumed_crossing_spacing_m" = 100
+"roadside.speed_factor" = { factor = 0.6 }
+
+[[trial]]
+name = "combined-d"
+group = "combined"
+description = "40 groups, crossings every 150 m, 60% of the speed limit"
+seeds = [101, 102]
+[trial.change]
+"vehicles.impatience_seconds" = 60
+"vehicles.junctions" = { jmTimegapMinor = 0.5 }
+"roadside.crossing_groups_per_hour" = 40
+"roadside.assumed_crossing_spacing_m" = 150
+"roadside.speed_factor" = { factor = 0.6 }
+
+[[trial]]
+name = "combined-e"
+group = "combined"
+description = "80 groups, crossings every 100 m, 70% of the speed limit"
+seeds = [101, 102]
+[trial.change]
+"vehicles.impatience_seconds" = 60
+"vehicles.junctions" = { jmTimegapMinor = 0.5 }
+"roadside.crossing_groups_per_hour" = 80
+"roadside.assumed_crossing_spacing_m" = 100
+"roadside.speed_factor" = { factor = 0.7 }
+
+[[trial]]
+name = "combined-f"
+group = "combined"
+description = "As combined-c, and smallest gaps after 30 seconds"
+seeds = [101, 102]
+[trial.change]
+"vehicles.impatience_seconds" = 30
+"vehicles.junctions" = { jmTimegapMinor = 0.5 }
+"roadside.crossing_groups_per_hour" = 60
+"roadside.assumed_crossing_spacing_m" = 100
+"roadside.speed_factor" = { factor = 0.6 }
+
+[[trial]]
+name = "combined-g"
+group = "combined"
+description = "As combined-f with 80 groups"
+seeds = [101, 102]
+[trial.change]
+"vehicles.impatience_seconds" = 30
+"vehicles.junctions" = { jmTimegapMinor = 0.5 }
+"roadside.crossing_groups_per_hour" = 80
+"roadside.assumed_crossing_spacing_m" = 100
+"roadside.speed_factor" = { factor = 0.6 }
+
+[[trial]]
+name = "combined-h"
+group = "combined"
+description = "As combined-f with 50% of the speed limit"
+seeds = [101, 102]
+[trial.change]
+"vehicles.impatience_seconds" = 30
+"vehicles.junctions" = { jmTimegapMinor = 0.5 }
+"roadside.crossing_groups_per_hour" = 60
+"roadside.assumed_crossing_spacing_m" = 100
+"roadside.speed_factor" = { factor = 0.5 }
+
+[[trial]]
+name = "combined-i"
+group = "combined"
+description = "As combined-f with twice the attraction of the shopping streets"
+seeds = [101, 102]
+[trial.change]
+"vehicles.impatience_seconds" = 30
+"vehicles.junctions" = { jmTimegapMinor = 0.5 }
+"roadside.crossing_groups_per_hour" = 60
+"roadside.assumed_crossing_spacing_m" = 100
+"roadside.speed_factor" = { factor = 0.6 }
+"demand.shopping_streets" = { factor = 6.0 }
+
+[[trial]]
+name = "volume-a"
+group = "volume"
+description = "120 groups, crossings every 100 m, full speed"
+seeds = [101, 102]
+[trial.change]
+"vehicles.impatience_seconds" = 30
+"vehicles.junctions" = { jmTimegapMinor = 0.5 }
+"roadside.crossing_groups_per_hour" = 120
+"roadside.assumed_crossing_spacing_m" = 100
+"roadside.speed_factor" = { factor = 1.0 }
+
+[[trial]]
+name = "volume-b"
+group = "volume"
+description = "120 groups, crossings every 75 m, full speed"
+seeds = [101, 102]
+[trial.change]
+"vehicles.impatience_seconds" = 30
+"vehicles.junctions" = { jmTimegapMinor = 0.5 }
+"roadside.crossing_groups_per_hour" = 120
+"roadside.assumed_crossing_spacing_m" = 75
+"roadside.speed_factor" = { factor = 1.0 }
+
+[[trial]]
+name = "volume-c"
+group = "volume"
+description = "As combined-f, and drivers prefer main roads"
+seeds = [101, 102]
+[trial.change]
+"vehicles.impatience_seconds" = 30
+"vehicles.junctions" = { jmTimegapMinor = 0.5 }
+"roadside.crossing_groups_per_hour" = 60
+"roadside.assumed_crossing_spacing_m" = 100
+"roadside.speed_factor" = { factor = 0.6 }
+"routes.main_road_preference" = 2.0
+
+[[trial]]
+name = "volume-d"
+group = "volume"
+description = "As volume-b with twice the attraction of the shopping streets"
+seeds = [101, 102]
+[trial.change]
+"vehicles.impatience_seconds" = 30
+"vehicles.junctions" = { jmTimegapMinor = 0.5 }
+"roadside.crossing_groups_per_hour" = 120
+"roadside.assumed_crossing_spacing_m" = 75
+"roadside.speed_factor" = { factor = 1.0 }
+"demand.shopping_streets" = { factor = 6.0 }
+
+[[trial]]
+name = "volume-e"
+group = "volume"
+description = "160 groups, crossings every 75 m, full speed"
+seeds = [101, 102]
+[trial.change]
+"vehicles.impatience_seconds" = 30
+"vehicles.junctions" = { jmTimegapMinor = 0.5 }
+"roadside.crossing_groups_per_hour" = 160
+"roadside.assumed_crossing_spacing_m" = 75
+"roadside.speed_factor" = { factor = 1.0 }
+
+[[trial]]
+name = "volume-f"
+group = "volume"
+description = "As volume-b with 80% of the speed limit"
+seeds = [101, 102]
+[trial.change]
+"vehicles.impatience_seconds" = 30
+"vehicles.junctions" = { jmTimegapMinor = 0.5 }
+"roadside.crossing_groups_per_hour" = 120
+"roadside.assumed_crossing_spacing_m" = 75
+"roadside.speed_factor" = { factor = 0.8 }
+
+[[trial]]
+name = "forcing-a"
+group = "junctions"
+description = "As volume-d, and drivers sometimes pull in front of slow vehicles with priority"
+seeds = [101, 102, 103]
+[trial.change]
+"vehicles.impatience_seconds" = 30
+"vehicles.junctions" = { jmTimegapMinor = 0.5, jmIgnoreFoeProb = 0.1, jmIgnoreFoeSpeed = 4 }
+"roadside.crossing_groups_per_hour" = 120
+"roadside.assumed_crossing_spacing_m" = 75
+"demand.shopping_streets" = { factor = 6.0 }
+
+[[trial]]
+name = "forcing-b"
+group = "junctions"
+description = "As volume-d with a fifth of the usual gap after 10 seconds"
+seeds = [101, 102, 103]
+[trial.change]
+"vehicles.impatience_seconds" = 10
+"vehicles.junctions" = { jmTimegapMinor = 0.2 }
+"roadside.crossing_groups_per_hour" = 120
+"roadside.assumed_crossing_spacing_m" = 75
+"demand.shopping_streets" = { factor = 6.0 }
+
+[[trial]]
+name = "final-a"
+group = "final"
+description = "As forcing-a with 160 groups"
+seeds = [101, 102, 103]
+[trial.change]
+"vehicles.impatience_seconds" = 30
+"vehicles.junctions" = { jmTimegapMinor = 0.5, jmIgnoreFoeProb = 0.1, jmIgnoreFoeSpeed = 4 }
+"roadside.crossing_groups_per_hour" = 160
+"roadside.assumed_crossing_spacing_m" = 75
+"demand.shopping_streets" = { factor = 6.0 }
+
+[[trial]]
+name = "final-b"
+group = "final"
+description = "As forcing-a, and buses stand 35 instead of 25 seconds at a stop"
+seeds = [101, 102, 103]
+[trial.change]
+"vehicles.impatience_seconds" = 30
+"vehicles.junctions" = { jmTimegapMinor = 0.5, jmIgnoreFoeProb = 0.1, jmIgnoreFoeSpeed = 4 }
+"roadside.crossing_groups_per_hour" = 120
+"roadside.assumed_crossing_spacing_m" = 75
+"demand.shopping_streets" = { factor = 6.0 }
+"roadside.bus_dwell_seconds" = 35
+
+[[trial]]
+name = "demand-base"
+group = "demand"
+description = "Chosen values with 90,000 trips"
+seeds = [101, 102, 103]
+[trial.change]
+
+[[trial]]
+name = "demand-minus-20"
+group = "demand"
+description = "20% fewer trips"
+seeds = [101, 102, 103]
+[trial.change]
+"demand.daily_trips" = 72000
+
+[[trial]]
+name = "demand-plus-20"
+group = "demand"
+description = "20% more trips"
+seeds = [101, 102, 103]
+[trial.change]
+"demand.daily_trips" = 108000

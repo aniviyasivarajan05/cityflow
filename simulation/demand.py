@@ -1,7 +1,7 @@
 """Generates the trips of a day from the assumptions. No count of real traffic is used."""
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,6 +24,7 @@ VEHICLE_CLASSES = {
 HEAVY = {"bus", "truck"}
 DIRECTIONS = ("inbound", "outbound", "internal")
 MOST_ATTEMPTS = 200
+TEST_CAR = "test_car"
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,7 @@ def build_terminals(matcher: Matcher, assumptions: Assumptions, vehicle_class: s
     towards, onwards = find_usable_edges(network, vehicle_class)
     gateway_weights = assumptions["demand.gateway_weights"]
     attraction = assumptions["demand.centre_attraction"]
+    streets = assumptions["demand.shopping_streets"]
     area = assumptions.study_area
     centre = matcher.projection.to_metres(np.array([[area["longitude"], area["latitude"]]]))[0]
     rows: dict[str, list[tuple[str, np.ndarray, float]]] = {
@@ -92,8 +94,11 @@ def build_terminals(matcher: Matcher, assumptions: Assumptions, vehicle_class: s
                 rows["exits"].append((edge.id, edge.shape[-1], weight))
             near = np.hypot(*(middle - centre)) <= attraction["radius_m"]
             local = edge.length_m * (attraction["factor"] if near else 1.0)
-            # Nobody parks on a roundabout.
-            if segment.roundabout:
+            shopping = segment.name in streets["names"]
+            if shopping:
+                local *= streets["factor"]
+            # Nobody parks on a roundabout, except for a ring with shops.
+            if segment.roundabout and not shopping:
                 continue
             if edge.id in towards:
                 rows["origins"].append((edge.id, middle, local))
@@ -230,32 +235,94 @@ def describe_vehicles(assumptions: Assumptions) -> Iterable[str]:
     for name in VEHICLES:
         length, width = assumptions.sizes[name]
         speed, accel, decel, gap, standing = assumptions["vehicles.driving"][name]
+        junctions = "".join(
+            f'{key}="{value}" ' for key, value in assumptions["vehicles.junctions"].items()
+        )
         sideways = "arbitrary" if name in ("two_wheeler", "autorickshaw") else "center"
         yield (
             f'<vType id="{name}" vClass="{VEHICLE_CLASSES[name]}" length="{length}" '
             f'width="{width}" maxSpeed="{speed / 3.6:.2f}" accel="{accel}" decel="{decel}" '
             f'tau="{gap}" minGap="{standing}" minGapLat="0.3" latAlignment="{sideways}" '
-            'speedFactor="normc(1,0.1,0.7,1.3)"/>'
+            f'{junctions}speedFactor="normc(1,0.1,0.7,1.3)"/>'
         )
 
 
-def write_trips(trips: pd.DataFrame, assumptions: Assumptions, path: Path) -> None:
+def list_test_cars(ring: list[str], assumptions: Assumptions) -> list[tuple[float, str]]:
+    """Cars that drive one lap of the ring, to measure the journey speed like a survey."""
+    minutes = assumptions["runs.test_car_minutes"]
+    if not minutes or len(ring) < 2:
+        return []
+    route = " ".join(ring)
+    return [
+        (
+            float(minute * 60),
+            f'<vehicle id="{TEST_CAR}-{minute}" type="{TEST_CAR}" depart="{minute * 60}" '
+            f'departLane="best" departSpeed="max" arrivalPos="max"><route edges="{route}"/>'
+            "</vehicle>",
+        )
+        for minute in range(START_HOUR * 60, END_HOUR * 60 - minutes, minutes)
+    ]
+
+
+def describe_test_car(assumptions: Assumptions) -> str:
+    car = next(line for line in describe_vehicles(assumptions) if 'id="car"' in line)
+    # Only these cars record their journeys, and they keep to the ring.
+    return (
+        car.replace('id="car"', f'id="{TEST_CAR}"').removesuffix("/>")
+        + '><param key="has.vehroute.device" value="true"/>'
+        '<param key="has.rerouting.device" value="false"/></vType>'
+    )
+
+
+def describe_stops(row: object) -> str:
+    """The stops of a trip in the outermost lane, in the order of its route."""
+    first, last = getattr(row, "first_stop", None), getattr(row, "last_stop", None)
+    stops = [stop for stop in (first, *getattr(row, "calls", ()), last) if stop]
+    return "".join(
+        f'<stop lane="{stop.edge}_0" startPos="{max(stop.position_m - 5, 0):g}" '
+        f'endPos="{stop.position_m:g}" duration="{stop.seconds:g}"/>'
+        for stop in stops
+    )
+
+
+def write_trips(
+    trips: pd.DataFrame,
+    assumptions: Assumptions,
+    path: Path,
+    test_cars: Sequence[tuple[float, str]] = (),
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     via = trips["via"] if "via" in trips else [None] * len(trips)
+    waiting = sorted(test_cars, reverse=True)
     with path.open("w", encoding="utf-8", newline="\n") as file:
         file.write("<routes>\n")
         file.writelines(f"{line}\n" for line in describe_vehicles(assumptions))
+        if test_cars:
+            file.write(describe_test_car(assumptions) + "\n")
         for number, (row, passing) in enumerate(zip(trips.itertuples(), via, strict=True)):
+            # SUMO expects the vehicles in the order of departure.
+            while waiting and waiting[-1][0] <= row.depart:
+                file.write(waiting.pop()[1] + "\n")
             # Trips from the edge of the area start at the beginning of the road.
             inside = row.kind in ("outbound", "internal")
             position = "random" if inside else "base"
             arrival = "random" if row.kind in ("inbound", "internal") else "max"
+            speed = "max"
+            if first := getattr(row, "first_stop", None):
+                position, speed = f"{first.position_m:g}", "0"
+            if last := getattr(row, "last_stop", None):
+                arrival = f"{last.position_m + 1:g}"
+            lane = "0" if first else "best"
             extra = f' via="{passing}"' if passing else ""
+            stops = describe_stops(row)
+            end = f">{stops}</trip>" if stops else "/>"
             file.write(
                 f'<trip id="{number}" type="{row.vehicle}" depart="{row.depart:.1f}" '
-                f'from="{row.origin}" to="{row.destination}"{extra} departLane="best" '
-                f'departPos="{position}" departSpeed="max" arrivalPos="{arrival}"/>\n'
+                f'from="{row.origin}" to="{row.destination}"{extra} '
+                f'departLane="{lane}" departPos="{position}" departSpeed="{speed}" '
+                f'arrivalPos="{arrival}"{end}\n'
             )
+        file.writelines(line + "\n" for _, line in reversed(waiting))
         file.write("</routes>\n")
 
 

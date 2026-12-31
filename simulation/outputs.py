@@ -1,6 +1,8 @@
 """Reads the files that SUMO writes."""
 
+import re
 import xml.etree.ElementTree as ET
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -99,3 +101,89 @@ def find_longest_gridlock(steps: pd.DataFrame) -> int:
     minutes = steps["minute"][blocked].groupby(groups)
     step = steps["minute"].diff().median()
     return round(float((minutes.max() - minutes.min()).max() + step))
+
+
+def read_stops(path: Path, interval_minutes: int) -> pd.DataFrame:
+    """Seconds for which vehicles stood on purpose, by edge and interval."""
+    seconds: Counter[tuple[str, int]] = Counter()
+    step = interval_minutes * 60
+    for _, item in ET.iterparse(path):
+        if item.tag != "stopinfo":
+            continue
+        start, end = float(item.attrib["started"]), float(item.attrib["ended"])
+        edge = item.attrib["lane"].rsplit("_", 1)[0]
+        while start < end:
+            following = min(end, (start // step + 1) * step)
+            seconds[edge, round(start // step * interval_minutes)] += following - start
+            start = following
+        item.clear()
+    rows = [(edge, minute, value) for (edge, minute), value in seconds.items()]
+    return pd.DataFrame(rows, columns=["edge", "minute", "stopped_s"])
+
+
+def subtract_stops(edges: pd.DataFrame, stops: pd.DataFrame) -> pd.DataFrame:
+    """Leave out the time at bus stops and at the kerb, which is not part of driving.
+
+    Those who wait behind such a vehicle keep their time.
+    """
+    rows = edges.merge(stops, on=["edge", "minute"], how="left")
+    stopped = rows.pop("stopped_s").fillna(0)
+    return rows.assign(seconds=(rows["seconds"] - stopped).clip(lower=0.0))
+
+
+def read_test_cars(path: Path) -> pd.DataFrame:
+    """Journey speed of each finished lap: the length divided by the time with all stops."""
+    rows = []
+    for _, item in ET.iterparse(path):
+        if item.tag == "vehicle" and "arrival" in item.attrib:
+            depart, arrival = float(item.attrib["depart"]), float(item.attrib["arrival"])
+            length = float(item.attrib["routeLength"])
+            rows.append((depart / 60, length, 3.6 * length / (arrival - depart)))
+    return pd.DataFrame(rows, columns=["minute", "length_m", "journey_kmh"])
+
+
+WARNINGS = (
+    (
+        "overlap",
+        re.compile(
+            r"Vehicle '([^']+)'; (?:\w+ )?collision with vehicle '([^']+)', "
+            r"lane='([^']+)'"
+        ),
+    ),
+    (
+        "teleport",
+        re.compile(r"Teleporting vehicle '([^']+)'; waited too long \(([^)]+)\), lane='([^']+)'"),
+    ),
+    (
+        "emergency stop",
+        re.compile(r"Vehicle '([^']+)' performs emergency stop at the end of lane '([^']+)'"),
+    ),
+)
+
+
+def read_warnings(log: Path, vehicles: pd.Series) -> pd.DataFrame:
+    """Every warning about traffic with its lane, its reason and the types of vehicles."""
+
+    def get_type(name: str) -> str:
+        return vehicles.iloc[int(name)] if name.isdigit() else "car"
+
+    rows = []
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        for kind, pattern in WARNINGS:
+            found = pattern.search(line)
+            if not found:
+                continue
+            parts = found.groups()
+            reason, types = "", get_type(parts[0])
+            if kind == "overlap":
+                reason = "in a junction" if parts[2].startswith(":") else "on a road"
+                types = " and ".join(sorted((get_type(parts[0]), get_type(parts[1]))))
+            elif kind == "teleport":
+                reason = parts[1]
+            else:
+                reason = "lane without the next turn"
+                if "because there is no connection" not in line:
+                    reason = "other"
+            rows.append((kind, reason, types, parts[-1]))
+            break
+    return pd.DataFrame(rows, columns=["kind", "reason", "vehicles", "lane"])

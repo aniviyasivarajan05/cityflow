@@ -144,7 +144,7 @@ See [docs/forecasting.md](docs/forecasting.md) for the method and results and [d
 
 ## Traffic simulation
 
-`simulation/` simulates a weekday from 06:00 to 22:00 around Swaraj Round with [Eclipse SUMO](https://eclipse.dev/sumo/). There are no traffic counts for the city, so the traffic follows documented assumptions. **The results are not measurements.** The package has its own virtual environment, which includes SUMO, and needs the road network in PostgreSQL:
+`simulation/` simulates a weekday from 06:00 to 22:00 around Swaraj Round with [Eclipse SUMO](https://eclipse.dev/sumo/). There are no traffic counts for the city, so the traffic follows documented assumptions, some of them adjusted to a speed survey from 2004. **The results are not measurements.** The package has its own virtual environment, which includes SUMO, and needs the road network in PostgreSQL:
 
 ```powershell
 py -3.12 -m venv .venv-simulation
@@ -152,7 +152,7 @@ py -3.12 -m venv .venv-simulation
 .\.venv-simulation\Scripts\python.exe -m simulation run
 ```
 
-A complete run takes about 20 minutes on a laptop with eight cores and starts with a short test that estimates the time. The City Traffic page at http://localhost:3000/city-traffic shows the results. All assumptions are in [simulation/assumptions.toml](simulation/assumptions.toml). See [docs/simulation.md](docs/simulation.md) for the method, results, problems and limitations.
+A complete run takes about 25 minutes on a laptop with eight cores and starts with a short test that estimates the time. The City Traffic page at http://localhost:3000/city-traffic shows the results. All assumptions are in [simulation/assumptions.toml](simulation/assumptions.toml). See [docs/simulation.md](docs/simulation.md) for the method, results, problems and limitations.
 
 ## API
 

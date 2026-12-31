@@ -7,8 +7,9 @@ keep the number of the segment they belong to.
 
 import json
 import math
+import xml.etree.ElementTree as ET
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from xml.sax.saxutils import quoteattr
@@ -225,10 +226,25 @@ def find_main_part(segments: list[StudySegment]) -> set[int]:
 
 
 class OsmWriter:
-    """Writes the study area as an OpenStreetMap file."""
+    """Writes the study area as an OpenStreetMap file.
 
-    def __init__(self, study: StudyArea) -> None:
+    `crossings` holds the positions in metres at which people cross a segment. On the streets
+    in `parking_streets`, parked vehicles take one lane.
+    """
+
+    def __init__(
+        self,
+        study: StudyArea,
+        crossings: Mapping[int, Iterable[float]] | None = None,
+        parking_streets: Iterable[str] = (),
+        speed_factors: Mapping[str, float] | None = None,
+    ) -> None:
         self.study = study
+        self.crossings = crossings or {}
+        self.parking_streets = set(parking_streets)
+        self.speed_factors = speed_factors or {}
+        # Point at each crossing, by segment and position
+        self.crossing_nodes: dict[tuple[int, float], int] = {}
         self.nodes: dict[int, tuple[tuple[float, float], bool]] = {}
         self.ways: list[str] = []
         # Junction numbers are positive, so negative ones are free.
@@ -274,22 +290,25 @@ class OsmWriter:
 
     def add_segment(self, segment: StudySegment) -> None:
         points = {tuple(point.location): point for point in self.within[segment.id]}
-        last = len(segment.points) - 1
+        places, crossings = insert_points(segment.points, self.crossings.get(segment.id, ()))
+        last = len(places) - 1
         parts: list[list[int]] = [[]]
-        for index, location in enumerate(segment.points):
+        for index, location in enumerate(places):
             if index in (0, last):
                 junction = segment.start if index == 0 else segment.end
-                before = segment.points[1 if index == 0 else last - 1]
+                before = places[1 if index == 0 else last - 1]
                 parts[-1].append(self.add_end(junction, location, before))
                 continue
             point = points.get(location)
             if point is not None and point.access == "closed":
-                before, after = segment.points[index - 1], segment.points[index + 1]
+                before, after = places[index - 1], places[index + 1]
                 parts[-1].append(self.add_gate_end(location, before))
                 parts.append([self.add_gate_end(location, after)])
                 continue
             signal = point is not None and point.kind == "traffic_signals"
-            parts[-1].append(self.add_node(location, signal))
+            parts[-1].append(self.add_node(location, signal or index in crossings))
+            if index in crossings:
+                self.crossing_nodes[segment.id, crossings[index]] = parts[-1][-1]
         for number, part in enumerate(parts):
             self.add_way(segment, part, number)
 
@@ -297,8 +316,8 @@ class OsmWriter:
         tags = {
             "highway": segment.road_class,
             "oneway": "yes" if segment.oneway else "no",
-            "lanes": str(segment.lanes),
-            "maxspeed": f"{segment.speed_kmh:g}",
+            "lanes": str(self.count_lanes(segment)),
+            "maxspeed": f"{segment.speed_kmh * self.get_factor(segment):g}",
             "layer": str(segment.level),
         }
         if segment.name:
@@ -310,6 +329,13 @@ class OsmWriter:
         lines += [f'<nd ref="{node}"/>' for node in nodes]
         lines += [f"<tag k={quoteattr(k)} v={quoteattr(v)}/>" for k, v in tags.items()]
         self.ways.append("".join([*lines, "</way>"]))
+
+    def count_lanes(self, segment: StudySegment) -> int:
+        parked = segment.name in self.parking_streets and segment.oneway
+        return max(1, segment.lanes - parked)
+
+    def get_factor(self, segment: StudySegment) -> float:
+        return self.speed_factors.get(segment.name, 1.0) if segment.name else 1.0
 
     def write(self, path: Path) -> None:
         for segment in self.study.segments:
@@ -339,6 +365,26 @@ class OsmWriter:
             )
 
 
+def insert_points(
+    points: tuple[tuple[float, float], ...], positions: Iterable[float]
+) -> tuple[list[tuple[float, float]], dict[int, float]]:
+    """Add points at distances in metres along a line. Returns their places in the list."""
+    east, north = get_degree_lengths(points[0][1])
+    result, added = [points[0]], {}
+    waiting = sorted(positions)
+    travelled = 0.0
+    for start, end in zip(points, points[1:], strict=False):
+        length = math.hypot((end[0] - start[0]) * east, (end[1] - start[1]) * north)
+        while waiting and waiting[0] < travelled + length:
+            position = waiting.pop(0)
+            share = (position - travelled) / length
+            added[len(result)] = position
+            result.append(tuple(a + share * (b - a) for a, b in zip(start, end, strict=True)))
+        travelled += length
+        result.append(end)
+    return result, added
+
+
 def encode_way(segment: int, part: int = 0) -> int:
     """Closed gates divide a segment, so its number is followed by that of the part."""
     if not 0 <= part < 10:
@@ -358,7 +404,7 @@ def find_restricted_segments(study: StudyArea, rule: Restriction) -> tuple[int, 
     return None
 
 
-def write_types(path: Path, heavy_classes: Iterable[str]) -> None:
+def write_types(path: Path, heavy_classes: Iterable[str], lane_width: float) -> None:
     """Road types without the assumptions of SUMO, which are made for Europe."""
     heavy = set(heavy_classes)
     lines = ["<types>"]
@@ -368,22 +414,98 @@ def write_types(path: Path, heavy_classes: Iterable[str]) -> None:
             allowed += " bus truck"
         lines.append(
             f'<type id="highway.{name}" priority="{priority}" numLanes="1" '
-            f'speed="{ASSUMED_SPEED_KMH[name] / 3.6:.2f}" allow="{allowed}" oneway="false"/>'
+            f'speed="{ASSUMED_SPEED_KMH[name] / 3.6:.2f}" width="{lane_width}" '
+            f'allow="{allowed}" oneway="false"/>'
         )
     path.write_text("\n".join([*lines, "</types>"]), encoding="utf-8")
 
 
-def convert(osm: Path, types: Path, net: Path, gate_ends: Iterable[int] = ()) -> float:
-    """Build the SUMO network. The gate ends are close to each other but stay separate."""
-    names = ",".join(map(str, gate_ends))
-    separate = [f"--junctions.join-exclude={names}"] if names else []
+def convert(
+    osm: Path,
+    types: Path,
+    net: Path,
+    gate_ends: Iterable[int] = (),
+    crossings: Iterable[int] = (),
+    open_lanes_m: float = 0,
+) -> float:
+    """Build the SUMO network.
+
+    Gate ends and crossings are close to other points but stay separate. On roads shorter
+    than `open_lanes_m`, every lane leads to every exit.
+    """
+    crossings = [str(number) for number in crossings]
+    separate = [*map(str, gate_ends), *crossings]
+    options = [*NETCONVERT_OPTIONS]
+    if separate:
+        options.append(f"--junctions.join-exclude={','.join(separate)}")
+    if crossings:
+        options.append(f"--tls.set={','.join(crossings)}")
+        options.append(f"--tls.join-exclude={','.join(crossings)}")
     files = ["--osm-files", osm, "--type-files", types, "-o", net]
-    return run_program(
-        "netconvert",
-        [*files, *NETCONVERT_OPTIONS, *separate],
-        net.with_name("netconvert.log"),
-        timeout=300,
+    seconds = run_program(
+        "netconvert", [*files, *options], net.with_name("netconvert.log"), timeout=300
     )
+    connections = list_missing_connections(net, open_lanes_m)
+    if connections:
+        additions = net.with_name("lanes.con.xml")
+        additions.write_text(
+            "\n".join(["<connections>", *connections, "</connections>"]), encoding="utf-8"
+        )
+        complete = net.with_name("complete.net.xml")
+        seconds += run_program(
+            "netconvert",
+            ["-s", net, "-x", additions, "--output.original-names", "-o", complete],
+            net.with_name("netconvert-lanes.log"),
+            timeout=300,
+        )
+        complete.replace(net)
+    return seconds
+
+
+def count_links(net: Path) -> dict[str, int]:
+    """Number of turns that each signal controls."""
+    return {
+        item.attrib["id"]: len(item.find("phase").attrib["state"])
+        for item in ET.parse(net).getroot().iter("tlLogic")
+    }
+
+
+def list_missing_connections(net: Path, longest_m: float) -> list[str]:
+    """Lanes of short roads that do not lead to an exit which the next lane can take.
+
+    Vehicles cannot change lanes within a few metres, so they would get stuck there.
+    """
+    root = ET.parse(net).getroot()
+    lanes, lengths = {}, {}
+    for edge in root.iter("edge"):
+        if "function" not in edge.attrib:
+            lanes[edge.attrib["id"]] = len(edge.findall("lane"))
+            lengths[edge.attrib["id"]] = float(edge.find("lane").attrib["length"])
+    turns: dict[tuple[str, str], dict[int, ET.Element]] = defaultdict(dict)
+    for item in root.iter("connection"):
+        if item.attrib["from"] in lanes:
+            turn = item.attrib["from"], item.attrib["to"]
+            turns[turn].setdefault(int(item.attrib["fromLane"]), item)
+    missing = []
+    for (start, end), known in turns.items():
+        if lengths[start] >= longest_m:
+            continue
+        # Large vehicles stay out of tight turns on every lane.
+        limits = "".join(
+            f" {name}={quoteattr(item.attrib[name])}"
+            for item in [known[min(known)]]
+            for name in ("allow", "disallow")
+            if item.attrib.get(name)
+        )
+        wider = max(lanes[end] - lanes[start], 0)
+        for lane in range(lanes[start]):
+            if lane not in known:
+                target = min(lane + wider, lanes[end] - 1)
+                missing.append(
+                    f'<connection from="{start}" to="{end}" fromLane="{lane}" '
+                    f'toLane="{target}"{limits}/>'
+                )
+    return missing
 
 
 def measure_turn(points: np.ndarray) -> float:
