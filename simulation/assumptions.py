@@ -4,7 +4,7 @@ import hashlib
 import json
 import tomllib
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from pathlib import Path
 from typing import Any
@@ -76,6 +76,18 @@ class Assumptions:
         """Changes with every value."""
         values = {key: entry.value for key, entry in self.entries.items()}
         return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()[:12]
+
+    def replace_values(self, change: Mapping[str, Any]) -> "Assumptions":
+        """Other values for some keys. A table replaces only the entries that it names."""
+        entries = dict(self.entries)
+        for key, value in change.items():
+            if key not in entries:
+                raise SimulationError(f"The unknown assumption {key} cannot be changed")
+            known = entries[key].value
+            if isinstance(known, dict) and isinstance(value, dict):
+                value = known | value
+            entries[key] = replace(entries[key], value=value)
+        return Assumptions(entries)
 
     def merge(self, *keys: str) -> dict[str, Any]:
         merged = {name: value for key in keys for name, value in self[key].items()}

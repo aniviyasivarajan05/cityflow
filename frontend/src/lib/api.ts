@@ -69,12 +69,16 @@ export interface Hourly<T> extends LiveData {
 /** Carries the message of the API, which is written for users. */
 export class ApiError extends Error {}
 
-async function readError(response: Response, path: string): Promise<Error> {
+async function readError(
+  response: Response,
+  path: string,
+  method = "GET",
+): Promise<Error> {
   const body = await response.json().catch(() => null);
   const message = body?.error?.message;
   return typeof message === "string"
     ? new ApiError(message)
-    : new Error(`GET ${path} returned ${response.status}`);
+    : new Error(`${method} ${path} returned ${response.status}`);
 }
 
 /** Rejects unless the response has an accepted status and contains `field`. */
@@ -93,6 +97,26 @@ export async function get<T extends object>(
   const body = await response.json();
   if (!(field in body)) {
     throw new Error(`GET ${path} returned an unexpected response`);
+  }
+  return body;
+}
+
+/** Sends a change. Rejects unless it was accepted and the response contains `field`. */
+export async function post<T extends object>(
+  path: string,
+  field: keyof T & string,
+  content?: object,
+): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: "POST",
+    headers: content && { "Content-Type": "application/json" },
+    body: content && JSON.stringify(content),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (!response.ok) throw await readError(response, path, "POST");
+  const body = await response.json();
+  if (!(field in body)) {
+    throw new Error(`POST ${path} returned an unexpected response`);
   }
   return body;
 }

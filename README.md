@@ -2,7 +2,7 @@
 
 CityFlow is an intelligent urban mobility platform for traffic forecasting, congestion analysis, routing and simulation. The pilot city is Thrissur, Kerala, India, and the city is set through configuration.
 
-The current release provides an Overview page with an interactive city map, current weather and air quality, 24-hour forecast charts and system status, a Traffic Analytics page with historical freeway speeds from the San Francisco Bay Area, a Forecast Center that replays speed forecasts for past times in the same region, a Road Network page with the drivable roads of the pilot city, a Route Planner that compares routes by car on these roads, and a City Traffic page with a simulated weekday in the city centre. It is backed by an API with PostGIS and Redis. The mobility modules are listed under [Roadmap](#roadmap).
+The current release provides an Overview page with an interactive city map, current weather and air quality, 24-hour forecast charts and system status, a Traffic Analytics page with historical freeway speeds from the San Francisco Bay Area, a Forecast Center that replays speed forecasts for past times in the same region, a Road Network page with the drivable roads of the pilot city, a Route Planner that compares routes by car on these roads, a City Traffic page with a simulated weekday in the city centre, and a Digital Twin that closes roads in this simulation and compares the traffic. It is backed by an API with PostGIS and Redis. The mobility modules are listed under [Roadmap](#roadmap).
 
 ## Architecture
 
@@ -15,6 +15,8 @@ Browser ── Next.js frontend (port 3000)
               ├── PostgreSQL with PostGIS (host port 5433)
               ├── Redis (host port 6379)
               └── Open-Meteo (weather and air quality)
+
+Simulation worker ── Redis (queue), PostgreSQL (results) and Eclipse SUMO
 ```
 
 The frontend and backend run directly on the host. Docker Compose runs PostgreSQL and Redis. See [docs/architecture.md](docs/architecture.md) for details.
@@ -154,6 +156,18 @@ py -3.12 -m venv .venv-simulation
 
 A complete run takes about 25 minutes on a laptop with eight cores and starts with a short test that estimates the time. The City Traffic page at http://localhost:3000/city-traffic shows the results. All assumptions are in [simulation/assumptions.toml](simulation/assumptions.toml). See [docs/simulation.md](docs/simulation.md) for the method, results, problems and limitations.
 
+## Digital Twin
+
+The Digital Twin at http://localhost:3000/digital-twin closes roads in the simulation and compares the traffic with and without the closure. It needs the simulation above, PostgreSQL and Redis. The simulations run in a separate worker, not in the API. Start it from the project root and leave its window open:
+
+```powershell
+.\.venv-simulation\Scripts\python.exe -m simulation worker
+```
+
+If the virtual environment is older than this page, install `simulation\requirements-dev.txt` again first. `simulation examples` adds two example scenarios at both demand levels to the queue.
+
+The results show what happens in the simulation and must not be used to plan a closure. Emergency vehicle access is not modelled. See [docs/digital-twin.md](docs/digital-twin.md) for the demand levels, the method, the results of the examples and the limitations.
+
 ## API
 
 | Endpoint | Response |
@@ -187,6 +201,12 @@ A complete run takes about 25 minutes on a laptop with eight cores and starts wi
 | `GET /api/v1/simulation/roads` | Shapes and free-flow speeds of the simulated roads |
 | `GET /api/v1/simulation/network` | Simulated traffic on all roads at `time` (`HH:MM`, every 15 minutes) and the slowest roads |
 | `GET /api/v1/simulation/segments/{segment_id}` | Simulated day of one road segment with the spread between repetitions; 404 outside the study area |
+| `GET /api/v1/digital-twin/info` | Demand levels, limits and expected computing times of scenarios |
+| `GET /api/v1/digital-twin/roads` | Roads that can be closed in the simulation, with their directions |
+| `GET /api/v1/digital-twin/scenarios` | Latest scenarios and whether the worker is running |
+| `POST /api/v1/digital-twin/scenarios` | Checks a scenario and adds it to the queue; 200 if an identical one exists, 422 with an explanation |
+| `GET /api/v1/digital-twin/scenarios/{id}` | State, progress and the comparison with the same traffic without the closure |
+| `POST /api/v1/digital-twin/scenarios/{id}/cancel` | Cancels a waiting or running scenario |
 
 The analytics endpoints accept `start_date`, `end_date` and `day_type` (`all`, `weekday` or `weekend`), and return 503 if the database is unavailable.
 
@@ -195,6 +215,8 @@ The forecast endpoints return 404 for an unknown time or sensor and 503 with the
 The road network endpoints return 503 with the message "The road network has not been loaded" until `data_pipeline network` has run for the configured city. The same applies to the route endpoints, which return 404 if there is no legal route and 422 if a place is too far from a road or outside the area.
 
 The simulation endpoints return 503 with the message "Simulated traffic has not been loaded" until `simulation run` or `simulation load` has run for the stored road network.
+
+The Digital Twin endpoints return 503 with the message "The Digital Twin has not been set up" until the worker or `simulation setup` has run once.
 
 ## Testing
 
@@ -210,7 +232,7 @@ npm.cmd --prefix frontend run build
 docker compose config --quiet
 ```
 
-The tests do not need a running backend or an internet connection. The database tests of the pipeline, the forecast replay, the simulation and the traffic, road network, route and simulation endpoints create temporary databases and are skipped when PostgreSQL is not running. All other tests run without Docker. The simulation tests run SUMO on a small invented town for a few seconds.
+The tests do not need a running backend or an internet connection. The database tests of the pipeline, the forecast replay, the simulation and the traffic, road network, route, simulation and Digital Twin endpoints create temporary databases and are skipped when PostgreSQL is not running. All other tests run without Docker. The simulation tests run SUMO on a small invented town for a few seconds.
 
 ## Data and map attribution
 
@@ -225,7 +247,7 @@ The tests do not need a running backend or an internet connection. The database 
 | [TAG Data Book](https://www.gov.uk/government/publications/tag-data-book) | Fuel and CO₂ of a petrol car, UK Department for Transport | [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
 | [PEMS-BAY](https://doi.org/10.5281/zenodo.5146275) | Historical freeway speeds, San Francisco Bay Area | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
-Map, weather and air quality attribution appears on the map and at the foot of each page, and must stay visible. OpenStreetMap is also credited at the foot of the Road Network, Route Planner and City Traffic pages, and the source of the CO₂ estimate at the foot of the Route Planner. Traffic data is credited at the foot of the Traffic Analytics and Forecast Center pages. Weather and air quality values are model estimates for the city coordinates, not readings from local sensors.
+Map, weather and air quality attribution appears on the map and at the foot of each page, and must stay visible. OpenStreetMap is also credited at the foot of the Road Network, Route Planner, City Traffic and Digital Twin pages, and the source of the CO₂ estimate at the foot of the Route Planner. Traffic data is credited at the foot of the Traffic Analytics and Forecast Center pages. Weather and air quality values are model estimates for the city coordinates, not readings from local sensors.
 
 ## Roadmap
 

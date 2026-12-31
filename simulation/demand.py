@@ -25,6 +25,9 @@ HEAVY = {"bus", "truck"}
 DIRECTIONS = ("inbound", "outbound", "internal")
 MOST_ATTEMPTS = 200
 TEST_CAR = "test_car"
+# Every road is open to this class, and no other vehicle uses it. Vehicles that may leave a
+# road after it was closed belong to it.
+LEAVING, LEAVING_CLASS = "_leaving", "delivery"
 
 
 @dataclass(frozen=True)
@@ -49,14 +52,22 @@ class Terminals:
     destinations: Places
 
 
-def find_usable_edges(network: SumoNetwork, vehicle_class: str) -> tuple[set[str], set[str]]:
+def find_usable_edges(
+    network: SumoNetwork, vehicle_class: str, closed: Iterable[str] = ()
+) -> tuple[set[str], set[str]]:
     """Edges from which the main part can be reached, and edges that it can reach."""
-    names = [e.id for e in network.edges.values() if vehicle_class in e.vehicle_classes]
+    closed = set(closed)
+    names = [
+        e.id
+        for e in network.edges.values()
+        if vehicle_class in e.vehicle_classes and e.id not in closed
+    ]
     number = {name: index for index, name in enumerate(names)}
     links = [
         (number[start], number[end])
         for start in names
         for end in network.list_following(start, vehicle_class)
+        if end not in closed
     ]
     graph = igraph.Graph(n=len(names), edges=links, directed=True)
     parts = graph.connected_components(mode="strong")
@@ -115,10 +126,11 @@ def build_terminals(matcher: Matcher, assumptions: Assumptions, vehicle_class: s
     return Terminals(**{name: gather(name) for name in rows})
 
 
-def draw_departures(rng: np.random.Generator, assumptions: Assumptions) -> np.ndarray:
+def draw_departures(
+    rng: np.random.Generator, assumptions: Assumptions, total: int
+) -> np.ndarray:
     """Seconds after midnight. The warm-up continues the first hour backwards."""
     shares = np.array(assumptions["demand.hourly_shares"])
-    total = assumptions["demand.daily_trips"]
     counts = rng.multinomial(total, shares)
     times = [
         (START_HOUR + hour) * 3600 + rng.uniform(0, 3600, count)
@@ -128,6 +140,15 @@ def draw_departures(rng: np.random.Generator, assumptions: Assumptions) -> np.nd
     extra = round(total * shares[0] * warm_up / 3600)
     times.append(assumptions.start_seconds + rng.uniform(0, warm_up, extra))
     return np.sort(np.concatenate(times))
+
+
+def draw_vehicles(
+    rng: np.random.Generator, assumptions: Assumptions, total: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """Departures of a day and the kind of each vehicle."""
+    departures = draw_departures(rng, assumptions, total)
+    mix = list(assumptions.vehicle_mix.values())
+    return departures, rng.choice(VEHICLES, size=len(departures), p=mix)
 
 
 def get_period(seconds: np.ndarray) -> np.ndarray:
@@ -155,9 +176,8 @@ def generate_trips(
 ) -> pd.DataFrame:
     """One day of trips, the same for the same seed and assumptions."""
     rng = np.random.default_rng(seed)
-    departures = draw_departures(rng, assumptions)
+    departures, vehicles = draw_vehicles(rng, assumptions, assumptions["demand.daily_trips"])
     count = len(departures)
-    vehicles = rng.choice(VEHICLES, size=count, p=list(assumptions.vehicle_mix.values()))
     through = rng.random(count) < pd.Series(vehicles).map(assumptions.through_shares).to_numpy()
     periods = get_period(departures)
     kinds = np.where(through, "through", "internal").astype(object)
@@ -247,6 +267,14 @@ def describe_vehicles(assumptions: Assumptions) -> Iterable[str]:
         )
 
 
+def describe_leaving(assumptions: Assumptions) -> Iterable[str]:
+    """The same vehicles in the class that may still leave closed roads."""
+    for name, line in zip(VEHICLES, describe_vehicles(assumptions), strict=True):
+        yield line.replace(f'id="{name}"', f'id="{name}{LEAVING}"').replace(
+            f'vClass="{VEHICLE_CLASSES[name]}"', f'vClass="{LEAVING_CLASS}"'
+        )
+
+
 def list_test_cars(ring: list[str], assumptions: Assumptions) -> list[tuple[float, str]]:
     """Cars that drive one lap of the ring, to measure the journey speed like a survey."""
     minutes = assumptions["runs.test_car_minutes"]
@@ -291,15 +319,21 @@ def write_trips(
     path: Path,
     test_cars: Sequence[tuple[float, str]] = (),
 ) -> None:
+    """Write the vehicles of a run.
+
+    A trip can name an edge to pass (`via`), a fixed route (`route`) and whether its driver
+    follows the traffic and the closures (`informed`).
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
-    via = trips["via"] if "via" in trips else [None] * len(trips)
     waiting = sorted(test_cars, reverse=True)
     with path.open("w", encoding="utf-8", newline="\n") as file:
         file.write("<routes>\n")
         file.writelines(f"{line}\n" for line in describe_vehicles(assumptions))
+        if "leaving" in trips:
+            file.writelines(f"{line}\n" for line in describe_leaving(assumptions))
         if test_cars:
             file.write(describe_test_car(assumptions) + "\n")
-        for number, (row, passing) in enumerate(zip(trips.itertuples(), via, strict=True)):
+        for row in trips.itertuples():
             # SUMO expects the vehicles in the order of departure.
             while waiting and waiting[-1][0] <= row.depart:
                 file.write(waiting.pop()[1] + "\n")
@@ -313,12 +347,23 @@ def write_trips(
             if last := getattr(row, "last_stop", None):
                 arrival = f"{last.position_m + 1:g}"
             lane = "0" if first else "best"
-            extra = f' via="{passing}"' if passing else ""
-            stops = describe_stops(row)
-            end = f">{stops}</trip>" if stops else "/>"
+            kind = row.vehicle + LEAVING if getattr(row, "leaving", False) else row.vehicle
+            route, passing = getattr(row, "route", None), getattr(row, "via", None)
+            content = describe_stops(row)
+            if (informed := getattr(row, "informed", None)) is not None:
+                known = str(bool(informed)).lower()
+                content += f'<param key="has.rerouting.device" value="{known}"/>'
+            if route:
+                tag, ends = "vehicle", ""
+                content = f'<route edges="{" ".join(route)}"/>{content}'
+            else:
+                tag, ends = "trip", f' from="{row.origin}" to="{row.destination}"'
+                if passing:
+                    ends += f' via="{passing}"'
+            end = f">{content}</{tag}>" if content else "/>"
+            # The number stays the same if other trips are left out.
             file.write(
-                f'<trip id="{number}" type="{row.vehicle}" depart="{row.depart:.1f}" '
-                f'from="{row.origin}" to="{row.destination}"{extra} '
+                f'<{tag} id="{row.Index}" type="{kind}" depart="{row.depart:.1f}"{ends} '
                 f'departLane="{lane}" departPos="{position}" departSpeed="{speed}" '
                 f'arrivalPos="{arrival}"{end}\n'
             )

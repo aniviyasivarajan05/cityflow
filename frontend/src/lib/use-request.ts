@@ -65,5 +65,8 @@ export function useRequest<T>(request: () => Promise<T>, refreshMs?: number) {
     setAttempt((current) => current + 1);
   }
 
-  return { state, retry };
+  /** Loads again at once and shows the present data meanwhile. */
+  const refresh = () => setAttempt((current) => current + 1);
+
+  return { state, retry, refresh };
 }

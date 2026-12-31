@@ -3,7 +3,7 @@
 import logging
 import tomllib
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -11,7 +11,7 @@ from typing import Any
 import numpy as np
 
 from simulation.aggregation import combine_edges
-from simulation.assumptions import INTERVAL_MINUTES, Assumptions
+from simulation.assumptions import INTERVAL_MINUTES
 from simulation.config import SimulationPaths
 from simulation.demand import list_test_cars
 from simulation.errors import SimulationError
@@ -51,23 +51,10 @@ def read_trials(path: Path = TRIALS_FILE) -> list[Trial]:
     return trials
 
 
-def apply_changes(assumptions: Assumptions, change: dict[str, Any]) -> Assumptions:
-    """Replace values. A table replaces only the entries that it names."""
-    entries = dict(assumptions.entries)
-    for key, value in change.items():
-        if key not in entries:
-            raise SimulationError(f"The trial changes the unknown assumption {key}")
-        known = entries[key].value
-        if isinstance(known, dict) and isinstance(value, dict):
-            value = known | value
-        entries[key] = replace(entries[key], value=value)
-    return Assumptions(entries)
-
-
 def create_workflow(workflow: Workflow, trial: Trial) -> Workflow:
     """A workflow with a folder of its own, as some settings change the network."""
     paths = SimulationPaths(workflow.paths.trials / trial.name)
-    assumptions = apply_changes(workflow.assumptions, trial.change)
+    assumptions = workflow.assumptions.replace_values(trial.change)
     other = Workflow(paths, workflow.network_paths, assumptions)
     # Reading the roads takes most of the time and is the same for all.
     other.study, other.places = workflow.study, workflow.places

@@ -77,6 +77,11 @@ class SimulationPaths:
         return self.root / "trials"
 
     @property
+    def scenarios(self) -> Path:
+        """Runs of the Digital Twin with and without closed roads."""
+        return self.root / "scenarios"
+
+    @property
     def summary(self) -> Path:
         return self.results / "summary.json"
 

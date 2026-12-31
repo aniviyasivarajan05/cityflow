@@ -227,7 +227,7 @@ For the same definition, a test car starts a lap of Swaraj Round every 10 minute
 | Evening peak, 17:00 to 19:00 | 14.5 km/h for "peak hour" | 21.0 ± 1.1 km/h | 60 |
 | Midday, 13:00 to 15:00 | 21.4 km/h for "off-peak hour" | 24.8 ± 1.3 km/h | 60 |
 
-**Plausible range.** 14.5 to 21.4 km/h, the two values of the survey, is used as the range for the simulated peak. It is a rough guide only. The survey is more than 20 years old, and traffic, parking rules and the road surface may have changed in both directions. The upper part of the range fits better than the lower one, because the simulation has far less traffic: about 1,300 vehicles an hour on the busiest segment, against 5,919 passenger car units estimated for 2004. The units differ, but not by enough to explain the gap. Midday is above the off-peak value.
+**Plausible range.** 14.5 to 21.4 km/h, the two values of the survey, is used as the range for the simulated peak. It is a rough guide only. The survey is more than 20 years old, and traffic, parking rules and the road surface may have changed in both directions. The upper part of the range fits better than the lower one, because the simulation has far less traffic: about 1,300 vehicles an hour on the busiest segment, against 5,919 passenger car units (PCU) an hour given for 2004. That value was not counted. It was projected from 2000 and is 10% of the daily traffic. With the 1.41 to 1.69 PCU per vehicle of two junctions counted in 2004, it is roughly 3,500 to 4,200 vehicles, so the simulation has about a third of it. The [Digital Twin](digital-twin.md#demand-levels) offers a second demand level with more traffic in the centre. Midday is above the off-peak value.
 
 **This is not a validation.** The survey was used to choose the settings, so agreement with it proves nothing. No second value was found to test the result.
 
@@ -331,7 +331,7 @@ The results belong to one road network. After another one is loaded, the API ret
 ## Limitations
 
 - The simulation is not validated. One speed survey from 2004 was used for adjustment, and there are no counts, newer travel times or signal timings.
-- Traffic on the ring is much lower than the published estimate for 2004. Closing a road could therefore cause longer queues in reality than in the simulation.
+- Traffic on the ring is about a third of the published estimate for 2004. Closing a road could therefore cause longer queues in reality than in the simulation.
 - The numbers of people crossing, stops at the kerb and dwell times are assumptions. Side streets have no roadside activity.
 - Pedestrians are not simulated one by one, and parked vehicles only take a lane. Vehicles that search for a parking space are missing.
 - Buses have no timetables or lines. In 2000, about 8,900 bus trips a day used the main roads into the city. The simulation has about 1,900 buses.

@@ -1,6 +1,7 @@
 import {
   ChartColumn,
   ChartSpline,
+  Construction,
   LayoutDashboard,
   Route,
   TrafficCone,
@@ -21,4 +22,5 @@ export const navigation: NavigationItem[] = [
   { label: "Road Network", href: "/network", icon: Waypoints },
   { label: "Route Planner", href: "/routes", icon: Route },
   { label: "City Traffic", href: "/city-traffic", icon: TrafficCone },
+  { label: "Digital Twin", href: "/digital-twin", icon: Construction },
 ];

@@ -90,6 +90,17 @@ def read_steps(path: Path) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["minute", "running", "standing"])
 
 
+def read_last_step(path: Path) -> float | None:
+    """The last second that a program still running has written, or None."""
+    try:
+        with path.open("rb") as file:
+            file.seek(max(path.stat().st_size - 4096, 0))
+            found = re.findall(rb'<step time="([\d.]+)"', file.read())
+    except FileNotFoundError:
+        return None
+    return float(found[-1]) if found else None
+
+
 def find_longest_gridlock(steps: pd.DataFrame) -> int:
     """Longest time in minutes during which most vehicles stood still."""
     blocked = (steps["running"] >= FEWEST_RUNNING) & (

@@ -3,6 +3,7 @@
 import { ArrowUpDown, X } from "lucide-react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { Choice } from "@/components/choice";
 import { useTimeZone } from "@/components/city-provider";
 import { ExternalLink } from "@/components/external-link";
 import { Panel } from "@/components/panel";
@@ -37,36 +38,6 @@ const TIME_NOTE = "Times are estimates without live traffic.";
 
 const textButton =
   "h-8 cursor-pointer font-medium text-ink-muted underline-offset-4 hover:text-ink hover:underline disabled:cursor-default disabled:opacity-50 disabled:no-underline";
-
-interface ChoiceProps<T extends string> {
-  label: string;
-  options: { key: T; label: string }[];
-  value: T;
-  onChange: (value: T) => void;
-}
-
-/** A row of buttons of which one is active. */
-function Choice<T extends string>({ label, options, value, onChange }: ChoiceProps<T>) {
-  return (
-    <div
-      role="group"
-      aria-label={label}
-      className="flex w-full overflow-hidden rounded-md border border-line"
-    >
-      {options.map((option) => (
-        <button
-          key={option.key}
-          type="button"
-          aria-pressed={value === option.key}
-          onClick={() => onChange(option.key)}
-          className="h-8 flex-1 cursor-pointer border-l border-line px-2 whitespace-nowrap -outline-offset-2 first:border-l-0 hover:bg-page aria-pressed:bg-ink aria-pressed:font-medium aria-pressed:text-white"
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 const describePosition = ({ latitude, longitude }: Position) =>
   `${latitude.toFixed(4)}° N, ${longitude.toFixed(4)}° E`;

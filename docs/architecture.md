@@ -8,14 +8,14 @@
 | Backend | `backend/` | HTTP API, configuration and service checks |
 | Data pipeline | `data_pipeline/` | Import and analysis of historical traffic data and of the road network |
 | Forecasting | `forecasting/` | Training, evaluation and replay of speed forecasts on historical data |
-| Simulation | `simulation/` | Simulated weekday traffic in the city centre with Eclipse SUMO |
+| Simulation | `simulation/` | Simulated weekday traffic in the city centre with Eclipse SUMO, and the worker of the Digital Twin |
 | PostgreSQL with PostGIS | `docker-compose.yml` | Relational and geospatial storage |
-| Redis | `docker-compose.yml` | Cache for weather, air quality, traffic analytics, forecasts, road network figures and simulated traffic |
+| Redis | `docker-compose.yml` | Cache for weather, air quality, traffic analytics, forecasts, road network figures and simulated traffic, and queue of the Digital Twin |
 | Open-Meteo | External service | Weather and air quality data |
 | OpenFreeMap | External service | Map style and tiles |
 | Overpass API | External service | OpenStreetMap roads, requested once by the data pipeline |
 
-PostgreSQL stores the historical traffic data and the replayed forecasts in the `traffic` schema. The backend only reads them, for the Traffic Analytics and Forecast Center pages. The road network of the city is in the `network` schema. Simulated traffic is kept apart from measured data in the `simulation` schema.
+PostgreSQL stores the historical traffic data and the replayed forecasts in the `traffic` schema. The backend only reads these, for the Traffic Analytics and Forecast Center pages. The road network of the city is in the `network` schema. Simulated traffic is kept apart from measured data in the `simulation` schema. The scenarios of the Digital Twin in this schema are the only rows that the backend writes.
 
 ## How the components connect
 
@@ -27,6 +27,7 @@ PostgreSQL stores the historical traffic data and the replayed forecasts in the 
 6. The data pipeline runs on demand from the command line, independently of the backend. It writes Parquet files below `data/` and loads PostgreSQL. See [data-pipeline.md](data-pipeline.md). Its `network` command imports the roads of the city from OpenStreetMap. See [road-network.md](road-network.md).
 7. The forecasting package runs on demand from the command line. It reads the Parquet files and writes models and reports below `data/forecasting/`. Its `replay` command loads forecasts for past times into PostgreSQL. The backend reads these and never loads a model. See [forecasting.md](forecasting.md).
 8. The simulation package runs on demand from the command line. It builds a SUMO network from the saved OpenStreetMap extract and the stored road segments, adds bus stops and crossings, runs SUMO as a separate process for each repetition, writes its files below `data/simulation/` and loads summaries into PostgreSQL. The backend reads these and never starts a simulation. See [simulation.md](simulation.md).
+9. For the Digital Twin, the backend checks a scenario, stores it in PostgreSQL and adds its id to a list in Redis. The worker, `simulation worker`, is a separate process on the host. It takes one scenario at a time, runs SUMO with and without the closure and stores progress and results in PostgreSQL. See [digital-twin.md](digital-twin.md).
 
 Both data services listen on `127.0.0.1` only, so other machines on the network cannot reach them. Host port 5433 avoids a clash with a local PostgreSQL installation.
 
@@ -121,6 +122,13 @@ See [data-pipeline.md](data-pipeline.md#traffic-analysis) for definitions and fo
 - Results belong to one version of the road network. After another network is loaded, the endpoints return 503 until the simulation has been repeated.
 - `/info`, `/roads` and `/network` are cached for `ANALYTICS_CACHE_SECONDS`. The behaviour without Redis is the same as for traffic analytics.
 
+**Digital Twin.** The endpoints under `/api/v1/digital-twin` manage scenarios with closed roads. They are the only ones that accept `POST`. See [digital-twin.md](digital-twin.md) for the rules, the states and the method.
+
+- `POST /scenarios` checks times, roads and isolated areas in the API, without SUMO, on a graph that the worker stores. Messages explain the rule that was broken, and the page shows them as they are.
+- PostgreSQL holds the state of every scenario. Redis only passes ids to the worker, so its loss does not lose a scenario. If Redis cannot be reached, nothing is added and the response is 503.
+- `worker.state` is `running`, `stopped` or, without Redis, `unknown`. It comes from a key in Redis that the worker renews and that expires after 20 seconds.
+- Responses are not cached, because states change within seconds.
+
 **Errors.** Failed requests share one format:
 
 ```json
@@ -153,6 +161,8 @@ The Road Network page shows the city, so the top bar keeps its name and clock. T
 The Route Planner sets start and destination by road name or by a click on the map. Routes differ by colour, line pattern and number. After a closure, the original route stays on the map as a dotted line, and the comparison shows the difference. Everything also works with the keyboard: places come from the search or the centre of the map, which the arrow keys move, and roads can be closed from the list of directions.
 
 The City Traffic page shows the simulated weekday and says so beside its title and in every panel with results. It opens at the slowest time of the day. The time slider works with the arrow keys, and the playback waits until each step has loaded. Slower roads are darker and wider. Roads with too few vehicles are dashed and roads without a result dotted, so neither looks like a free-flowing road. The map needs a pointer, whereas the list of road names and the list of slowest roads select a road with the keyboard. Every value comes with its standard deviation between the repetitions, and problems and assumptions are part of the page.
+
+The Digital Twin page closes roads by a click on the map or, with the keyboard, by name. The map switches between choosing roads, the traffic before and after, and the difference. Roads with more traffic are solid, those with less dashed, and closed roads have white bars, so colour is not the only sign. Trips that were not completed are the first key figure, and every difference says whether it is clear or too small to tell from random variation. While a scenario waits or runs, the page asks for its state every 3 seconds, otherwise every 15 seconds. A notice with the start command appears if the worker is not running.
 
 All maps share `base-map.tsx`, which loads the map, its controls and its error state.
 

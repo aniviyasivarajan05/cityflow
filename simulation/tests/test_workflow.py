@@ -237,16 +237,16 @@ def test_warnings_are_listed_by_junction(workflow: Workflow) -> None:
 def test_every_trial_changes_known_assumptions() -> None:
     known = read_assumptions()
     for trial in trials.read_trials():
-        check(trials.apply_changes(known, trial.change))
+        check(known.replace_values(trial.change))
 
 
 def test_a_trial_replaces_only_the_named_entries() -> None:
     known = read_assumptions()
-    changed = trials.apply_changes(known, {"demand.shopping_streets": {"factor": 9.0}})
+    changed = known.replace_values({"demand.shopping_streets": {"factor": 9.0}})
     before, after = (a["demand.shopping_streets"] for a in (known, changed))
     assert after == before | {"factor": 9.0}
     with pytest.raises(SimulationError, match="unknown assumption"):
-        trials.apply_changes(known, {"demand.unknown": 1})
+        known.replace_values({"demand.unknown": 1})
 
 
 def test_a_trial_reports_speeds_and_problems(

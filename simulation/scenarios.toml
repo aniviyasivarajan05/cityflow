@@ -1,0 +1,57 @@
+# Settings of the Digital Twin: demand levels, limits and example scenarios.
+#
+# Nothing in this file is a measurement. The assumptions of the simulated weekday in
+# assumptions.toml apply as well. Run `python -m simulation setup` after a change.
+
+[limits]
+most_closed_roads = 40
+shortest_closure_minutes = 15
+longest_closure_minutes = 90
+shortest_window_minutes = 30
+longest_window_minutes = 90
+# All times are in steps of 15 minutes, the interval of the results.
+earliest_time = "06:30"
+latest_time = "21:30"
+# A closure that cuts off more than this share of the road length is refused.
+largest_isolated_share = 0.05
+
+[runs]
+seeds = [101, 102, 103]
+# The roads fill up before the window. Trips of the window can finish in the time after it.
+warm_up_minutes = 20
+clearing_minutes = 20
+time_limit_minutes = 30
+
+[[level]]
+key = "standard"
+label = "Standard"
+description = "The demand of the City Traffic page"
+# Additional trips a day that pass Swaraj Round on their way through the area
+centre_trips = 0
+[level.change]
+
+[[level]]
+key = "busy_centre"
+label = "Busy centre"
+description = "More trips pass through the centre, and fewer people hold up traffic at crossings"
+centre_trips = 30000
+[level.change]
+"roadside.crossing_groups_per_hour" = 40
+
+[[example]]
+name = "Example: Municipal Office Road closed at Swaraj Round"
+description = "One closed road beside Swaraj Round in the evening peak"
+closures = [{ segment_id = 24640050000 }]
+closure_start = "17:00"
+closure_end = "18:00"
+window_start = "17:00"
+window_end = "18:00"
+
+[[example]]
+name = "Example: festival closure of Swaraj Round"
+description = "The full Round is closed in the evening peak"
+closed_street = "Swaraj Round"
+closure_start = "17:00"
+closure_end = "18:00"
+window_start = "17:00"
+window_end = "18:00"
