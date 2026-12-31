@@ -12,7 +12,7 @@ import { ScaleLegend } from "@/components/analytics/scale-legend";
 import { SensorMap } from "@/components/analytics/sensor-map";
 import { SensorPanel } from "@/components/analytics/sensor-panel";
 import { getMostCongested, SensorTable } from "@/components/analytics/sensor-table";
-import { ExternalLink } from "@/components/external-link";
+import { TrafficSource } from "@/components/analytics/traffic-source";
 import { Panel } from "@/components/panel";
 import {
   CONGESTION_STEPS,
@@ -62,19 +62,7 @@ function DatasetNote({ dataset }: { dataset: Dataset }) {
         percentile of its speeds from 22:00 to 05:00. Filled, invalid and duplicated
         readings are left out. Weekdays include public holidays.
       </p>
-      <p>
-        Traffic: <ExternalLink href={dataset.source_url}>{dataset.name}</ExternalLink>{" "}
-        by Semin Kwak (
-        <ExternalLink href={dataset.licence_url}>{dataset.licence}</ExternalLink>),
-        cleaned and aggregated by CityFlow. Map:{" "}
-        <ExternalLink href="https://openfreemap.org">OpenFreeMap</ExternalLink>, ©{" "}
-        <ExternalLink href="https://www.openmaptiles.org/">OpenMapTiles</ExternalLink>
-        , data from{" "}
-        <ExternalLink href="https://www.openstreetmap.org/copyright">
-          OpenStreetMap
-        </ExternalLink>
-        .
-      </p>
+      <TrafficSource source={dataset} />
     </footer>
   );
 }

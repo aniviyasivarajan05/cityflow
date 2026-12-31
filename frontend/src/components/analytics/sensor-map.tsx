@@ -41,7 +41,18 @@ function resolveColor(color: string): string {
   return styles.getPropertyValue(name).trim() || "#000000";
 }
 
-const toFeatures = (sensors: Sensor[]) => ({
+export type MapSensor = Pick<
+  Sensor,
+  | "sensor_id"
+  | "freeway"
+  | "direction"
+  | "latitude"
+  | "longitude"
+  | "average_speed_kmh"
+  | "speed_ratio"
+>;
+
+const toFeatures = (sensors: MapSensor[]) => ({
   type: "FeatureCollection" as const,
   features: sensors.map((sensor) => ({
     type: "Feature" as const,
@@ -78,12 +89,20 @@ const whenSelected = (
 
 interface SensorLayerProps {
   map: MapLibreMap;
-  sensors: Sensor[];
+  sensors: MapSensor[];
   selected: string | null;
   onSelect: (sensorId: string) => void;
+  /** Names the speed in the tooltip. */
+  speedLabel?: string;
 }
 
-function SensorLayer({ map, sensors, selected, onSelect }: SensorLayerProps) {
+function SensorLayer({
+  map,
+  sensors,
+  selected,
+  onSelect,
+  speedLabel = "average speed",
+}: SensorLayerProps) {
   const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(
     null,
   );
@@ -189,7 +208,7 @@ function SensorLayer({ map, sensors, selected, onSelect }: SensorLayerProps) {
                   value: formatPercent(sensor.speed_ratio),
                 },
                 {
-                  label: "average speed",
+                  label: speedLabel,
                   value: `${formatNumber(sensor.average_speed_kmh)} km/h`,
                 },
               ]

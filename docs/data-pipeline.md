@@ -247,6 +247,8 @@ Readings are rarest around 0.60 to 0.70 and increase steadily above. 0.70 is the
 | `traffic.daily_speed_bins` | Analysed readings per local day and 5 km/h speed step |
 | `traffic.analysis_results` | Method and results for the whole period |
 
+The same migrations create the tables `forecast_runs`, `forecast_sensors`, `speed_forecasts` and `observed_speeds`, which the [forecasting package](forecasting.md#replay) fills.
+
 Sums and counts are stored so that any selection of days can be averaged with every reading weighing the same. An hour without any analysed reading is kept with empty speeds. A load runs in one transaction. It updates rows that differ, adds new ones and removes those that are no longer in the files, so a failed load leaves the previous data in place.
 
 ## Limitations

@@ -5,8 +5,7 @@
 
 # Python
 .venv/
-.venv-pipeline/
-.venv-forecasting/
+.venv-*/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -27,7 +26,10 @@ next-env.d.ts
 /models/
 mlruns/
 mlartifacts/
-mlflow.db
+optuna/
+*.db
+*.sqlite
+*.sqlite3
 /uploads/
 /backend/uploads/
 *.csv
@@ -38,11 +40,14 @@ mlflow.db
 *.gpkg
 *.h5
 *.joblib
+*.npy
+*.npz
 *.onnx
 *.pkl
 *.pt
 *.pth
 *.safetensors
+*.ubj
 
 # Logs, editors and operating systems
 *.log
@@ -50,5 +55,3 @@ mlflow.db
 .vscode/
 .DS_Store
 Thumbs.db
-
-.venv-*/

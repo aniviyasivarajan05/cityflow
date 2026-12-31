@@ -14,7 +14,7 @@ py -3.12 -m venv .venv-forecasting
 .\.venv-forecasting\Scripts\python.exe -m forecasting run
 ```
 
-The Parquet files of the data pipeline must exist. PostgreSQL is not needed. `run` executes these stages in order, and each is also a command of its own:
+The Parquet files of the data pipeline must exist. PostgreSQL is needed for [`replay`](#replay) only. `run` executes these stages in order, and each is also a command of its own:
 
 | Stage | Purpose |
 | --- | --- |
@@ -42,6 +42,7 @@ Everything is written below `data/forecasting/`, which Git ignores.
 | `models/speed-forecast-1.0.0/` | Selected model |
 | `runs/<run>/` | Stored steps, all trained models and their forecasts |
 | `mlflow.db`, `mlartifacts/` | Parameters, metrics, data version and files in MLflow |
+| `report/replay.json` | Row counts, size and errors of the stored forecasts |
 | `logs/forecasting.log` | Progress, durations and peak memory |
 
 To browse the tracked runs on this computer only:
@@ -175,6 +176,60 @@ The `audit` stage runs before any training and stops the run if a check fails. T
 | Features ignore the future | All readings after a forecast time are replaced by random values. No feature may change. |
 | Statistics use training data only | Validation and test readings are replaced by random values. No statistic may change. |
 | No skill without a signal | A model trained on shuffled targets must not beat the last value. |
+
+## Replay
+
+`replay` runs the saved model for past times of the test period and stores the forecasts with their 80% intervals in PostgreSQL, together with the speeds observed afterwards. The API and the Forecast Center page read them from there. Nothing is trained or tuned, and the evaluation report is not changed.
+
+```powershell
+.\.venv-forecasting\Scripts\python.exe -m forecasting replay --estimate
+.\.venv-forecasting\Scripts\python.exe -m forecasting replay
+```
+
+`--estimate` prints the expected number of rows and size without using the database. `replay` applies the Alembic migrations and needs the output of `data_pipeline load`. It is not part of `run`.
+
+### Issue interval
+
+The interval between two forecasts determines the size of the database:
+
+| Interval | Forecasts | Approximate size |
+| --- | --- | --- |
+| 5 min | 13.1 million | 1.5 GB |
+| 15 min | 4.4 million | 500 MB |
+| **30 min** | **2.2 million** | **250 MB** |
+| 60 min | 1.1 million | 125 MB |
+
+30 minutes was chosen. It follows the build-up of a peak and keeps the load at about two minutes. There are 1,731 issue times from 25 May 2017 20:30 to 30 June 2017 21:30 local time. The value is `ISSUE_INTERVAL_MINUTES` in `forecasting/replay.py`.
+
+### Stored data
+
+| Table | Rows | Content |
+| --- | --- | --- |
+| `traffic.forecast_runs` | 1 | Model version, data version, issue interval, evaluation results and main factors |
+| `traffic.forecast_sensors` | 317 | Free-flow speed used by the model |
+| `traffic.speed_forecasts` | 2,177,348 | Issue time, target time, horizon, forecast, interval and later observed speed |
+| `traffic.observed_speeds` | 273,854 | Usable readings per sensor and hour |
+
+The tables take 285 MB including their indexes.
+
+- **Only earlier data.** Each forecast uses readings up to its issue time and statistics of the training period. A test compares stored forecasts with those made from data that ends at the issue time.
+- **Observed speeds.** Filled, invalid, missing and duplicated readings are stored as empty values, never as observed speeds.
+- **Evaluated forecasts.** `evaluated` marks the 2,170,804 forecasts that belong to the windows of the evaluation. The others were made for sensors without a usable reading at some target time.
+- **Free-flow speed.** The model uses the training period. Traffic Analytics uses the whole period, which includes later data, so the two values can differ slightly.
+- **Repeated loads.** One transaction updates changed rows, adds missing ones and removes those no longer present. A second load changes nothing.
+
+### Agreement with the evaluation
+
+After loading, the errors are calculated from the stored rows and compared with the evaluation report:
+
+| Horizon | Error stored | Error in the report | Coverage stored | Coverage in the report |
+| --- | --- | --- | --- | --- |
+| 15 min | 2.125 km/h | 2.126 km/h | 79.9% | 79.8% |
+| 30 min | 2.614 km/h | 2.622 km/h | 79.8% | 79.7% |
+| 60 min | 2.982 km/h | 2.989 km/h | 79.4% | 79.2% |
+| 120 min | 3.218 km/h | 3.228 km/h | 78.8% | 78.7% |
+
+The report scores a forecast every five minutes, 3,257,051 windows per horizon. The replay holds every sixth of them, 542,701 per horizon. This is the only cause of the difference: the forecasts saved during the evaluation, limited to the same half-hour times, cover identical windows, differ by at most 0.00001 km/h and have the same errors.
 
 ## Using the saved model
 

@@ -30,6 +30,15 @@ export const formatClock = (time: Date | string, timeZone?: string) =>
 export const formatDate = (time: Date | string, timeZone?: string) =>
   format(time, timeZone, { weekday: "short", day: "numeric", month: "short" });
 
+/** For example "Tuesday 13 June 2017". */
+export const formatLongDate = (time: Date | string, timeZone?: string) =>
+  format(time, timeZone, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).replace(",", "");
+
 export const formatDateTime = (time: Date | string, timeZone?: string) =>
   format(time, timeZone, {
     day: "numeric",

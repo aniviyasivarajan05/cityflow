@@ -9,6 +9,7 @@ interface QueryContentProps<T> {
   /** Matches the height of the content, so the page does not move. */
   skeletonClass: string;
   isEmpty?: (data: T) => boolean;
+  emptyText?: string;
   children: (data: T) => ReactNode;
 }
 
@@ -18,6 +19,7 @@ export function QueryContent<T>({
   subject,
   skeletonClass,
   isEmpty,
+  emptyText = "No data for the selected dates and days.",
   children,
 }: QueryContentProps<T>) {
   if (result.status === "loading") {
@@ -43,7 +45,7 @@ export function QueryContent<T>({
       className={`flex min-w-0 flex-1 flex-col transition-opacity ${result.refreshing ? "opacity-50" : ""}`}
     >
       {isEmpty?.(result.data) ? (
-        <p className="p-4 text-ink-muted">No data for the selected dates and days.</p>
+        <p className="p-4 text-ink-muted">{emptyText}</p>
       ) : (
         children(result.data)
       )}

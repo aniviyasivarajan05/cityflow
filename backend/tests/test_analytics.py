@@ -1,14 +1,8 @@
-import asyncio
-import importlib.util
 import json
-import sys
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta
-from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
-from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import asyncpg
@@ -18,32 +12,13 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.core.config import Settings
 from app.main import create_app
+from database import create_test_database, read_migrations
 
 BASE = "/api/v1/analytics"
 PATHS = ["/summary", "/hourly-profile", "/heatmap", "/sensors", "/sensors/101"]
-MIGRATIONS = Path(__file__).resolve().parents[2] / "data_pipeline/migrations/versions"
 ZONE = ZoneInfo("America/Los_Angeles")
 FRIDAY = date(2017, 3, 10)
 DAYS = 4  # Friday to Monday, with the change to daylight saving time on Sunday
-
-
-def read_migrations() -> list[str]:
-    """Collect the statements of the data pipeline, so the tests use its real tables."""
-    statements: list[str] = []
-    alembic = SimpleNamespace(op=SimpleNamespace(execute=statements.append))
-    original = sys.modules.get("alembic")
-    sys.modules["alembic"] = alembic  # type: ignore[assignment]
-    try:
-        for path in sorted(MIGRATIONS.glob("*.py")):
-            spec = importlib.util.spec_from_file_location(path.stem, path)
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            module.upgrade()
-    finally:
-        del sys.modules["alembic"]
-        if original:
-            sys.modules["alembic"] = original
-    return statements
 
 
 def get_speed(sensor: str, day: date, hour: int) -> tuple[float, int]:
@@ -141,54 +116,13 @@ async def fill(connection: asyncpg.Connection) -> None:
 @pytest.fixture(scope="module")
 def database() -> Iterator[Settings]:
     """A temporary database with known values, separate from the real one."""
-    settings = Settings()
-    name = f"cityflow_test_{uuid4().hex}"
-    arguments = {
-        "host": settings.postgres_host,
-        "port": settings.postgres_port,
-        "user": settings.postgres_user,
-        "password": settings.postgres_password.get_secret_value(),
-        "timeout": 3,
-    }
-
-    async def run(database: str, action: Any) -> None:
-        connection = await asyncpg.connect(database=database, **arguments)
-        try:
-            await action(connection)
-        finally:
-            await connection.close()
-
-    try:
-        asyncio.run(
-            run(settings.postgres_db, lambda c: c.execute(f"CREATE DATABASE {name}"))
-        )
-    except (OSError, TimeoutError):
-        pytest.skip("PostgreSQL is not running")
-    try:
-        asyncio.run(run(name, fill))
-        yield settings.model_copy(update={"postgres_db": name})
-    finally:
-        asyncio.run(
-            run(
-                settings.postgres_db,
-                lambda c: c.execute(f"DROP DATABASE {name} WITH (FORCE)"),
-            )
-        )
+    with create_test_database(fill) as settings:
+        yield settings
 
 
 @pytest.fixture(autouse=True)
-def cache(monkeypatch: pytest.MonkeyPatch) -> dict[str, tuple[str, int]]:
-    entries: dict[str, tuple[str, int]] = {}
-
-    async def read(settings: Settings, key: str) -> str | None:
-        return entries[key][0] if key in entries else None
-
-    async def write(settings: Settings, key: str, value: str, seconds: int) -> None:
-        entries[key] = (value, seconds)
-
-    monkeypatch.setattr("app.services.cache.read_cache", read)
-    monkeypatch.setattr("app.services.cache.write_cache", write)
-    return entries
+def cache(memory_cache: dict[str, tuple[str, int]]) -> dict[str, tuple[str, int]]:
+    return memory_cache
 
 
 @pytest.fixture

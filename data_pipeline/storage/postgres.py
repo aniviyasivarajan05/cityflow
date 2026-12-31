@@ -1,6 +1,7 @@
 import io
 import json
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -287,15 +288,22 @@ def load_tables(cursor: Cursor, paths: Paths) -> dict[str, int]:
     return counts | {"changed_rows": changed}
 
 
-def load(paths: Paths, engine: Engine | None = None) -> dict[str, int]:
-    """Bring the database in line with the cleaned files, all or nothing."""
+@contextmanager
+def open_transaction(engine: Engine | None = None) -> Iterator[Cursor]:
+    """Apply the migrations, then commit all changes made with the cursor or none."""
     try:
         with (engine or create_database_engine()).begin() as connection:
             migrate(connection)
             with connection.connection.cursor() as cursor:
-                return load_tables(cursor, paths)
+                yield cursor
     except OperationalError as exc:
         raise PipelineError(
             "PostgreSQL cannot be reached. Start it with `docker compose up -d --wait` "
             f"and check the POSTGRES_ variables in .env. ({exc.orig})"
         ) from exc
+
+
+def load(paths: Paths, engine: Engine | None = None) -> dict[str, int]:
+    """Bring the database in line with the cleaned files, all or nothing."""
+    with open_transaction(engine) as cursor:
+        return load_tables(cursor, paths)

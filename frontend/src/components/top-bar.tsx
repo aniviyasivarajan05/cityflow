@@ -51,7 +51,7 @@ export function TopBar() {
         <span className="max-sm:sr-only">CityFlow</span>
       </p>
       <div className="ml-3 flex min-w-0 flex-1 items-center gap-4 border-l border-line pl-3 sm:gap-8 lg:ml-0 lg:pl-4">
-        {pathname === analyticsRegion.path ? <RegionName /> : <CityName />}
+        {analyticsRegion.paths.includes(pathname) ? <RegionName /> : <CityName />}
       </div>
       <SystemStatus />
     </header>

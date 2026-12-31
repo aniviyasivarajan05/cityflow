@@ -66,6 +66,17 @@ export interface Hourly<T> extends LiveData {
   interpolated?: boolean;
 }
 
+/** Carries the message of the API, which is written for users. */
+export class ApiError extends Error {}
+
+async function readError(response: Response, path: string): Promise<Error> {
+  const body = await response.json().catch(() => null);
+  const message = body?.error?.message;
+  return typeof message === "string"
+    ? new ApiError(message)
+    : new Error(`GET ${path} returned ${response.status}`);
+}
+
 /** Rejects unless the response has an accepted status and contains `field`. */
 export async function get<T extends object>(
   path: string,
@@ -77,7 +88,7 @@ export async function get<T extends object>(
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (!response.ok && response.status !== acceptedErrorStatus) {
-    throw new Error(`GET ${path} returned ${response.status}`);
+    throw await readError(response, path);
   }
   const body = await response.json();
   if (!(field in body)) {

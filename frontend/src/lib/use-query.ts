@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 export type QueryResult<T> = { retry: () => void } & (
   | { status: "loading" }
-  | { status: "error" }
+  | { status: "error"; error: unknown }
   /** `refreshing` means that `data` belongs to the previous query. */
   | { status: "success"; data: T; refreshing: boolean }
 );
@@ -13,6 +13,7 @@ interface Outcome<T> {
   query: string;
   attempt: number;
   data?: T;
+  error?: unknown;
 }
 
 /**
@@ -32,7 +33,7 @@ export function useQuery<T>(
     let active = true;
     load(query).then(
       (data) => active && setOutcome({ query, attempt, data }),
-      () => active && setOutcome({ query, attempt }),
+      (error: unknown) => active && setOutcome({ query, attempt, error }),
     );
     return () => {
       active = false;
@@ -44,5 +45,7 @@ export function useQuery<T>(
   if (outcome?.data !== undefined) {
     return { status: "success", data: outcome.data, refreshing: !current, retry };
   }
-  return { status: outcome && current ? "error" : "loading", retry };
+  return outcome && current
+    ? { status: "error", error: outcome.error, retry }
+    : { status: "loading", retry };
 }

@@ -117,7 +117,10 @@ const DIRECTIONS: Record<string, string> = {
   W: "west",
 };
 
-export const getRoadName = ({ freeway, direction }: Sensor) =>
+export const getRoadName = ({
+  freeway,
+  direction,
+}: Pick<Sensor, "freeway" | "direction">) =>
   `Freeway ${freeway} ${DIRECTIONS[direction] ?? direction}`;
 
 export interface ScaleStep {

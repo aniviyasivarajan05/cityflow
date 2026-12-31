@@ -144,14 +144,17 @@ class Total:
 
 
 @asynccontextmanager
-async def open_connection(pool: asyncpg.Pool) -> AsyncIterator[asyncpg.Connection]:
+async def open_connection(
+    pool: asyncpg.Pool, subject: str = "Traffic analytics"
+) -> AsyncIterator[asyncpg.Connection]:
+    """Yield a connection and report failures as unavailable, named by the subject."""
     try:
         async with pool.acquire() as connection:
             yield connection
     except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError) as exc:
-        logger.warning("Reading traffic analytics failed: %r", exc)
+        logger.warning("%s could not be read: %r", subject, exc)
         raise ServiceUnavailableError(
-            "Traffic analytics are temporarily unavailable"
+            f"{subject} are temporarily unavailable"
         ) from exc
 
 

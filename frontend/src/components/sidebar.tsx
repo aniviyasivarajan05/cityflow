@@ -18,11 +18,11 @@ export function Sidebar() {
             <Link
               href={href}
               aria-current={pathname === href ? "page" : undefined}
-              className="group flex h-10 items-center gap-2 border-b-2 border-transparent px-2 font-medium text-ink-muted hover:text-ink aria-[current=page]:border-brand aria-[current=page]:text-ink lg:border-b-0 lg:border-l-2 lg:pl-3.5"
+              className="group flex h-10 items-center gap-2 border-b-2 border-transparent px-2 font-medium whitespace-nowrap text-ink-muted hover:text-ink aria-[current=page]:border-brand aria-[current=page]:text-ink lg:border-b-0 lg:border-l-2 lg:pl-3.5"
             >
               <Icon
                 aria-hidden="true"
-                className="size-4 group-aria-[current=page]:text-brand"
+                className="size-4 max-sm:hidden group-aria-[current=page]:text-brand"
                 strokeWidth={1.5}
               />
               {label}

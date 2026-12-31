@@ -7,13 +7,13 @@
 | Frontend | `frontend/` | Web interface, rendered with Next.js |
 | Backend | `backend/` | HTTP API, configuration and service checks |
 | Data pipeline | `data_pipeline/` | Import and analysis of historical traffic data |
-| Forecasting | `forecasting/` | Training and evaluation of speed forecasts on historical data |
+| Forecasting | `forecasting/` | Training, evaluation and replay of speed forecasts on historical data |
 | PostgreSQL with PostGIS | `docker-compose.yml` | Relational and geospatial storage |
-| Redis | `docker-compose.yml` | Cache for weather, air quality and traffic analytics |
+| Redis | `docker-compose.yml` | Cache for weather, air quality, traffic analytics and forecasts |
 | Open-Meteo | External service | Weather and air quality data |
 | OpenFreeMap | External service | Map style and tiles |
 
-PostgreSQL stores the historical traffic data in the `traffic` schema. The backend only reads it, for the Traffic Analytics page.
+PostgreSQL stores the historical traffic data and the replayed forecasts in the `traffic` schema. The backend only reads them, for the Traffic Analytics and Forecast Center pages.
 
 ## How the components connect
 
@@ -21,9 +21,9 @@ PostgreSQL stores the historical traffic data in the `traffic` schema. The backe
 2. The Overview page calls the backend from the browser at `NEXT_PUBLIC_API_BASE_URL`. The backend accepts browser requests from the origins in `CORS_ORIGINS`.
 3. The browser loads the map style and tiles directly from OpenFreeMap.
 4. The backend requests weather and air quality from Open-Meteo and caches them in Redis on port 6379.
-5. The backend reads traffic aggregates from PostgreSQL on port 5433 and caches the responses in Redis. It also checks both services when readiness is requested.
+5. The backend reads traffic aggregates and stored forecasts from PostgreSQL on port 5433 and caches the responses in Redis. It also checks both services when readiness is requested.
 6. The data pipeline runs on demand from the command line, independently of the backend. It writes Parquet files below `data/` and loads PostgreSQL. See [data-pipeline.md](data-pipeline.md).
-7. The forecasting package runs on demand from the command line. It reads the Parquet files and writes models and reports below `data/forecasting/`. The backend and frontend do not use it. See [forecasting.md](forecasting.md).
+7. The forecasting package runs on demand from the command line. It reads the Parquet files and writes models and reports below `data/forecasting/`. Its `replay` command loads forecasts for past times into PostgreSQL. The backend reads these and never loads a model. See [forecasting.md](forecasting.md).
 
 Both data services listen on `127.0.0.1` only, so other machines on the network cannot reach them. Host port 5433 avoids a clash with a local PostgreSQL installation.
 
@@ -36,7 +36,7 @@ Both data services listen on `127.0.0.1` only, so other machines on the network 
 | `app/api/v1/` | Version 1 endpoints |
 | `app/core/` | Settings, logging and error handling |
 | `app/schemas/` | Response models |
-| `app/services/` | Open-Meteo client, traffic analytics and response cache |
+| `app/services/` | Open-Meteo client, traffic analytics, forecasts and response cache |
 | `app/database/` | PostgreSQL and Redis connections and readiness checks |
 
 **Startup.** The application opens no connections at startup, so it runs when PostgreSQL or Redis is unavailable.
@@ -83,6 +83,16 @@ All times are returned in UTC. `/api/v1/city` supplies the city's time zone for 
 
 See [data-pipeline.md](data-pipeline.md#traffic-analysis) for definitions and formulas.
 
+**Speed forecasts.** The endpoints under `/api/v1/forecasts` read the forecasts stored by [`forecasting replay`](forecasting.md#replay). They need neither the model nor its packages.
+
+- `issued_at` is the time of a forecast and must include a time zone. The same time written in another zone gives the same result and the same cache entry. A time without stored forecasts returns 404.
+- `/network` returns the sensors ordered by forecast speed as a share of free flow, slowest first. The summary covers all sensors, also when `limit` shortens the list.
+- `/sensors/{sensor_id}` keeps the speeds up to `issued_at` (three hours) apart from those afterwards (two hours). A sensor that had no usable reading in the hour before has no forecasts.
+- `observed_kmh`, `latest_kmh` and `speed_kmh` of a reading are `null` where no usable reading exists.
+- `/accuracy` returns the results of the evaluation report on the whole test period.
+- Caching, the time limit and the behaviour without Redis are the same as for traffic analytics.
+- If the tables or the forecasts are missing, the endpoints return 503 with the message "Forecasts have not been loaded". This response is not cached.
+
 **Errors.** Failed requests share one format:
 
 ```json
@@ -108,7 +118,9 @@ The city is loaded once by `CityProvider`, which supplies the top bar, the map a
 
 The Traffic Analytics page shows historical data from the San Francisco Bay Area. On this page the top bar names that region instead of the city and has no clock, and the period beside the title comes from the data. The filters apply to every figure, chart and table. The remark on weekdays and weekends covers the whole period and says so. While a filter loads, the previous content stays visible but faded. The sensor map and the heatmap use one blue scale from light to dark, so they can be read without telling red from green. Weekend lines are also dashed. Sensors can be selected on the map, in the table or from a list.
 
-Both maps share `base-map.tsx`, which loads the map, its controls and its error state.
+The Forecast Center replays past forecasts for the same region and marks this beside its title. It opens on the time suggested by `/forecasts/times`. Date, time and horizon apply to the summary, the map, the sensor and the list of slowdowns, and the page names both the time of the forecast and the time it is for. The accuracy tables and the main factors always cover the whole test period. Speeds observed before the forecast are drawn as a solid line, forecasts as points with interval bars, and speeds observed afterwards as a dotted line on a grey background. A table repeats the forecasts and says when a speed fell outside its interval. If the forecasts are not loaded, the page says so and offers a retry.
+
+All maps share `base-map.tsx`, which loads the map, its controls and its error state.
 
 The map also reports when its style or tiles cannot be loaded.
 

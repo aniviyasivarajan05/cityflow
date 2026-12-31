@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -136,6 +137,30 @@ class Forecaster:
             version="",
         )
 
+    def list_windows(self, builder: FeatureBuilder, rows: np.ndarray) -> Windows:
+        """List the sensors that can be forecast at each of the given times."""
+        columns = np.arange(len(self.network.sensor_ids), dtype=np.int32)
+        windows = Windows(
+            np.repeat(rows.astype(np.int32), len(columns)), np.tile(columns, len(rows))
+        )
+        free_flow = self.statistics.free_flow[0, windows.columns]
+        return windows[np.isfinite(builder.get_latest(windows)) & np.isfinite(free_flow)]
+
+    def predict(
+        self, builder: FeatureBuilder, windows: Windows
+    ) -> Iterator[tuple[int, np.ndarray, np.ndarray, np.ndarray]]:
+        """Yield each horizon in minutes with the speeds and their lower and upper limits."""
+        matrix = FeatureMatrix(builder, windows, len(windows))
+        state = get_state(matrix.latest, self.statistics.free_flow[0, windows.columns])
+        for minutes, horizon in zip(HORIZONS_MINUTES, HORIZONS, strict=True):
+            inputs = matrix.set_horizon(horizon)
+            point, lower, upper = (
+                to_speed(matrix.latest, self.models[part][horizon].predict(inputs))
+                for part in PARTS
+            )
+            margins = self.margins[horizon]
+            yield minutes, point, *apply_margins(point, lower, upper, state, margins)
+
     def forecast(self, speeds: pd.DataFrame) -> pd.DataFrame:
         """Forecast from the last row of a table with one column of km/h per sensor.
 
@@ -146,23 +171,12 @@ class Forecaster:
         """
         panel = self.build_panel(speeds)
         builder = FeatureBuilder(panel, self.statistics)
-        columns = np.arange(len(self.network.sensor_ids), dtype=np.int32)
-        windows = Windows(np.full(len(columns), len(panel.speed) - 1, np.int32), columns)
-        free_flow = self.statistics.free_flow[0]
-        windows = windows[np.isfinite(builder.get_latest(windows)) & np.isfinite(free_flow)]
+        windows = self.list_windows(builder, np.array([len(panel.speed) - 1]))
         if not len(windows):
             raise ValueError("No sensor has a usable reading in the last hour")
-        matrix = FeatureMatrix(builder, windows, len(windows))
-        state = get_state(matrix.latest, free_flow[windows.columns])
         time = panel.index[-1]
         tables = []
-        for minutes, horizon in zip(HORIZONS_MINUTES, HORIZONS, strict=True):
-            inputs = matrix.set_horizon(horizon)
-            point, lower, upper = (
-                to_speed(matrix.latest, self.models[part][horizon].predict(inputs))
-                for part in PARTS
-            )
-            lower, upper = apply_margins(point, lower, upper, state, self.margins[horizon])
+        for minutes, point, lower, upper in self.predict(builder, windows):
             tables.append(
                 pd.DataFrame(
                     {

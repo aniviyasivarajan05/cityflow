@@ -2,7 +2,7 @@
 
 CityFlow is an intelligent urban mobility platform for traffic forecasting, congestion analysis, routing and simulation. The pilot city is Thrissur, Kerala, India, and the city is set through configuration.
 
-The current release provides an Overview page with an interactive city map, current weather and air quality, 24-hour forecast charts and system status, and a Traffic Analytics page with historical freeway speeds from the San Francisco Bay Area. It is backed by an API with PostGIS and Redis. The mobility modules are listed under [Roadmap](#roadmap).
+The current release provides an Overview page with an interactive city map, current weather and air quality, 24-hour forecast charts and system status, a Traffic Analytics page with historical freeway speeds from the San Francisco Bay Area, and a Forecast Center that replays speed forecasts for past times in the same region. It is backed by an API with PostGIS and Redis. The mobility modules are listed under [Roadmap](#roadmap).
 
 ## Architecture
 
@@ -91,7 +91,7 @@ Stop PostgreSQL and Redis with `docker compose down`. The database volume is kep
 
 All settings live in `.env` at the project root and are described in [.env.example](.env.example). To use another city, change the `CITY_*` variables, including `CITY_TIMEZONE`, and restart the backend.
 
-The Open-Meteo addresses, request timeout and cache duration are set by the `OPEN_METEO_*` and `LIVE_DATA_CACHE_SECONDS` variables. The defaults need no API key. The web application refreshes its data at the same interval as the cache duration. `ANALYTICS_CACHE_SECONDS` and `ANALYTICS_TIMEOUT_SECONDS` apply to traffic analytics.
+The Open-Meteo addresses, request timeout and cache duration are set by the `OPEN_METEO_*` and `LIVE_DATA_CACHE_SECONDS` variables. The defaults need no API key. The web application refreshes its data at the same interval as the cache duration. `ANALYTICS_CACHE_SECONDS` and `ANALYTICS_TIMEOUT_SECONDS` apply to traffic analytics and forecasts.
 
 ## Traffic data
 
@@ -107,7 +107,7 @@ PostgreSQL must be running. The Traffic Analytics page at http://localhost:3000/
 
 ## Speed forecasting
 
-`forecasting/` trains and evaluates models that forecast freeway speeds 15 to 120 minutes ahead from the PEMS-BAY data. They are trained on Bay Area freeways, are not validated for Thrissur and are not yet part of the API or the web application. The package has its own virtual environment and needs the output of the data pipeline:
+`forecasting/` trains and evaluates models that forecast freeway speeds 15 to 120 minutes ahead from the PEMS-BAY data. They are trained on Bay Area freeways, and are not validated for Thrissur. The package has its own virtual environment and needs the output of the data pipeline:
 
 ```powershell
 py -3.12 -m venv .venv-forecasting
@@ -115,7 +115,15 @@ py -3.12 -m venv .venv-forecasting
 .\.venv-forecasting\Scripts\python.exe -m forecasting run
 ```
 
-A complete run takes several hours and can be interrupted and continued. See [docs/forecasting.md](docs/forecasting.md) for the method and results and [docs/model-card.md](docs/model-card.md) for the intended use and limitations.
+A complete run takes several hours and can be interrupted and continued.
+
+The Forecast Center at http://localhost:3000/forecasts shows what the saved model would have forecast at past times of its test period, next to the speeds observed afterwards. It is a historical replay, not a live service. Load the forecasts into PostgreSQL first, which takes about two minutes and 290 MB:
+
+```powershell
+.\.venv-forecasting\Scripts\python.exe -m forecasting replay
+```
+
+See [docs/forecasting.md](docs/forecasting.md) for the method and results and [docs/model-card.md](docs/model-card.md) for the intended use and limitations.
 
 ## API
 
@@ -134,8 +142,15 @@ A complete run takes several hours and can be interrupted and continued. See [do
 | `GET /api/v1/analytics/heatmap` | Speed and congestion by weekday and hour |
 | `GET /api/v1/analytics/sensors` | Sensors, most congested first; `min_coverage` and `limit` |
 | `GET /api/v1/analytics/sensors/{sensor_id}` | One sensor with its hourly profile; 404 if unknown |
+| `GET /api/v1/forecasts/model` | Version, scope, periods and main factors of the forecasting model |
+| `GET /api/v1/forecasts/times` | Past times with stored forecasts |
+| `GET /api/v1/forecasts/network` | Forecasts of all sensors at `issued_at` for one `horizon`, largest slowdown first |
+| `GET /api/v1/forecasts/sensors/{sensor_id}` | Speeds before `issued_at`, forecasts with 80% intervals and speeds afterwards |
+| `GET /api/v1/forecasts/accuracy` | Test errors by model and horizon, overall and in congestion |
 
 The analytics endpoints accept `start_date`, `end_date` and `day_type` (`all`, `weekday` or `weekend`), and return 503 if the database is unavailable.
+
+The forecast endpoints return 404 for an unknown time or sensor and 503 with the message "Forecasts have not been loaded" until `forecasting replay` has run. `issued_at` needs a time zone, `horizon` is 15, 30, 60 or 120 minutes, and `limit` is at most 500.
 
 ## Testing
 
@@ -150,7 +165,7 @@ npm.cmd --prefix frontend run build
 docker compose config --quiet
 ```
 
-The tests do not need a running backend or an internet connection. The database tests of the pipeline and of the analytics endpoints create temporary databases and are skipped when PostgreSQL is not running. All other tests run without Docker.
+The tests do not need a running backend or an internet connection. The database tests of the pipeline, the forecast replay and the traffic endpoints create temporary databases and are skipped when PostgreSQL is not running. All other tests run without Docker.
 
 ## Data and map attribution
 
@@ -163,7 +178,7 @@ The tests do not need a running backend or an internet connection. The database 
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | Map data | [ODbL](https://opendatacommons.org/licenses/odbl/) |
 | [PEMS-BAY](https://doi.org/10.5281/zenodo.5146275) | Historical freeway speeds, San Francisco Bay Area | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
-Map, weather and air quality attribution appears on the map and at the foot of each page, and must stay visible. Traffic data is credited at the foot of the Traffic Analytics page. Weather and air quality values are model estimates for the city coordinates, not readings from local sensors.
+Map, weather and air quality attribution appears on the map and at the foot of each page, and must stay visible. Traffic data is credited at the foot of the Traffic Analytics and Forecast Center pages. Weather and air quality values are model estimates for the city coordinates, not readings from local sensors.
 
 ## Roadmap
 

@@ -8,7 +8,7 @@ import { getRoadName, getSensor, type Sensor } from "@/lib/analytics";
 import { formatNumber, formatPercent } from "@/lib/format";
 import { useQuery } from "@/lib/use-query";
 
-function Fact({ label, value }: { label: string; value: string }) {
+export function Fact({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <dt className="text-xs text-ink-muted">{label}</dt>
