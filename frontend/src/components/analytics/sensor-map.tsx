@@ -15,9 +15,9 @@ import { analyticsRegion } from "@/config/region";
 import {
   getRoadName,
   getStep,
-  SPEED_RATIO_STEPS,
   type Sensor,
 } from "@/lib/analytics";
+import { getLevelName, RATIO_STEPS } from "@/lib/congestion";
 import { formatNumber, formatPercent } from "@/lib/format";
 import { getFirstLabelLayer, resolveColor } from "@/lib/map";
 
@@ -59,7 +59,7 @@ const toFeatures = (sensors: MapSensor[]) => ({
       color: resolveColor(
         sensor.speed_ratio === null
           ? "var(--color-white)"
-          : getStep(SPEED_RATIO_STEPS, sensor.speed_ratio).color,
+          : getStep(RATIO_STEPS, sensor.speed_ratio).color,
       ),
       border: resolveColor(
         sensor.speed_ratio === null ? "var(--color-ink-muted)" : "var(--color-white)",
@@ -187,7 +187,7 @@ function SensorLayer({
             ? [{ label: "", value: "Too little data" }]
             : [
                 {
-                  label: "of free-flow speed",
+                  label: `of free-flow speed, ${getLevelName(sensor.speed_ratio).toLowerCase()}`,
                   value: formatPercent(sensor.speed_ratio),
                 },
                 {

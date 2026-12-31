@@ -22,7 +22,6 @@ import {
   getSensors,
   getSummary,
   MIN_COVERAGE,
-  SPEED_RATIO_STEPS,
   toQuery,
   type Dataset,
   type Filters,
@@ -30,6 +29,7 @@ import {
   type Sensor,
   type Summary,
 } from "@/lib/analytics";
+import { RATIO_STEPS } from "@/lib/congestion";
 import { formatNumber, formatPercent } from "@/lib/format";
 import { useQuery } from "@/lib/use-query";
 
@@ -115,8 +115,8 @@ export function AnalyticsDashboard() {
           </div>
           <div className="border-t border-line px-4 py-2">
             <ScaleLegend
-              title="Share of free-flow speed"
-              steps={SPEED_RATIO_STEPS}
+              title="Average share of free-flow speed"
+              steps={RATIO_STEPS}
               emptyLabel="Too little data"
             />
           </div>

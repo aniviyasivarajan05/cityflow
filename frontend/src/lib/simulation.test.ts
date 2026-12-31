@@ -1,12 +1,10 @@
 import { expect, test } from "vitest";
-import { getStep } from "@/lib/analytics";
 import {
   findSlowestTime,
   formatMinutes,
   formatSpread,
   formatValue,
   listNamedRoads,
-  RATIO_STEPS,
   toMinutes,
 } from "@/lib/simulation";
 import { info, roads } from "@/test/simulation-fixtures";
@@ -38,10 +36,4 @@ test("shows nested values of the configuration", () => {
 
 test("names each road once, by its longest segment with a result", () => {
   expect(listNamedRoads(roads).map(({ id }) => id)).toEqual([2000, 1001]);
-});
-
-test("slower steps are drawn wider", () => {
-  const widths = RATIO_STEPS.map(({ width }) => width);
-  expect(widths).toEqual(widths.toSorted((a, b) => b - a));
-  expect(getStep(RATIO_STEPS, 0.7).label).toBe("70 to 85%");
 });

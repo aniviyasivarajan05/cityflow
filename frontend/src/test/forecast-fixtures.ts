@@ -1,4 +1,10 @@
-import type { Accuracy, NetworkSnapshot, SensorForecasts } from "@/lib/forecasts";
+import type {
+  Accuracy,
+  LevelAccuracy,
+  LevelScores,
+  NetworkSnapshot,
+  SensorForecasts,
+} from "@/lib/forecasts";
 import { respond as respondToOthers } from "@/test/fixtures";
 
 const HORIZONS = [15, 30, 60, 120];
@@ -123,6 +129,41 @@ const createSegment = (
     coverage,
   })),
 });
+const createScores = (severe: number): LevelScores => ({
+  recall: { severe, congested: 0.6, slow: 0.5, free: 0.98 },
+  average_recall: (severe + 0.6 + 0.5 + 0.98) / 4,
+  accuracy: 0.94,
+  congestion_recall: 0.865,
+  congestion_precision: 0.899,
+  matrix: [
+    [80, 15, 5, 0],
+    [10, 60, 20, 10],
+    [0, 10, 50, 40],
+    [0, 10, 10, 980],
+  ],
+});
+export const levels: LevelAccuracy = {
+  levels: [
+    { key: "severe", label: "Severe", from_ratio: 0 },
+    { key: "congested", label: "Congested", from_ratio: 0.5 },
+    { key: "slow", label: "Slow", from_ratio: 0.7 },
+    { key: "free", label: "Free", from_ratio: 0.85 },
+  ],
+  horizons: [
+    {
+      horizon_minutes: 15,
+      model: createScores(0.8),
+      baseline: { label: "Last value", ...createScores(0.75) },
+      average_recall_difference: [0.014, 0.024],
+    },
+    {
+      horizon_minutes: 120,
+      model: createScores(0.629),
+      baseline: { label: "Same time last week", ...createScores(0.668) },
+      average_recall_difference: [-0.008, 0.043],
+    },
+  ],
+};
 export const accuracy: Accuracy = {
   interval_level: 0.8,
   all: createSegment([2, 2.6, 3, 3.2], [2.6, 3.6, 5, 7.4], 0.797),
@@ -152,6 +193,7 @@ export async function respond(url: string): Promise<Response> {
   if (path === "times") return Response.json(times);
   if (path === "model") return Response.json(model);
   if (path === "accuracy") return Response.json(accuracy);
+  if (path === "levels") return Response.json(levels);
   if (path === "network") {
     return Response.json(createNetwork(issuedAt, Number(searchParams.get("horizon"))));
   }

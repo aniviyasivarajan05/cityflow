@@ -167,6 +167,58 @@ Because the 60-minute result is better than the published one, it was examined f
 - The advantage comes from daily and weekly history, which the usual protocol of one hour of input does not include. In a side comparison on 150,000 validation windows, a small LightGBM model without this history had errors of 1.51, 2.02 and 2.63 mph, against 1.40, 1.71 and 1.93 mph with it.
 - Scoring the saved model separately, directly from the Parquet files at 300 random test times, gave 1.37, 1.67 and 1.90 mph.
 
+### Congestion levels
+
+`levels` scores the same stored forecasts of the test period by [congestion level](alerts.md#congestion-levels). No model is trained, selected or run again. The level of a forecast comes from the forecast speed and the free-flow speed of the training period.
+
+```powershell
+.\.venv-forecasting\Scripts\python.exe -m forecasting levels
+```
+
+It takes about 15 seconds, writes `report/levels.json` and `report/levels.md` below `data/forecasting/`, and stores the results in `traffic.forecast_level_results`. The replay must have been loaded before.
+
+Recall is the share of the observed readings of a level that were forecast with it. The average gives every level the same weight. Of the simple methods, the one with the best average on the validation period is the baseline:
+
+| | Severe | Congested | Slow | Free | Average | All correct |
+| --- | --- | --- | --- | --- | --- | --- |
+| **15 min**, model | 83.6% | 60.7% | 60.8% | 98.7% | 75.9% | 94.7% |
+| Last value | 82.8% | 56.3% | 58.8% | 97.8% | 73.9% | 93.7% |
+| **30 min**, model | 73.5% | 53.3% | 54.9% | 98.2% | 70.0% | 93.4% |
+| Last value | 72.6% | 45.0% | 49.7% | 96.8% | 66.1% | 91.6% |
+| **60 min**, model | 66.3% | 48.3% | 50.1% | 98.0% | 65.7% | 92.5% |
+| Same time last week | 66.8% | 41.2% | 42.2% | 95.8% | 61.5% | 89.9% |
+| **120 min**, model | 62.9% | 45.7% | 45.5% | 97.9% | 63.0% | 91.9% |
+| Same time last week | 66.8% | 41.2% | 42.2% | 95.8% | 61.5% | 89.9% |
+
+The share of all correct forecasts says little, because 87% of the readings are free and every method gets those right. The difference of the averages, with 95% intervals from resampling whole days, is 1.4 to 2.4 points at 15 minutes, 2.9 to 4.8 at 30 and 2.0 to 7.2 at 60. At 120 minutes it is −0.8 to 4.3, so the model is **not clearly better** there. At 60 and 120 minutes it finds fewer severe readings than the baseline, because it leans towards medium speeds when it is unsure.
+
+Congested and severe together, below 70% of free flow:
+
+| | 15 min | 30 min | 60 min | 120 min |
+| --- | --- | --- | --- | --- |
+| Found by the model | 86.5% | 79.9% | 75.2% | 72.6% |
+| Found by the baseline | 85.2% | 76.0% | 70.7% | 70.7% |
+| Correct congestion forecasts of the model | 89.9% | 86.3% | 84.6% | 83.6% |
+| Correct congestion forecasts of the baseline | 85.2% | 76.0% | 68.6% | 68.6% |
+
+Confusion matrices of the model as shares of each observed level (rows add up to 100%):
+
+| 15 min, observed | Severe | Congested | Slow | Free |
+| --- | --- | --- | --- | --- |
+| Severe | 83.6% | 13.1% | 2.4% | 0.9% |
+| Congested | 12.2% | 60.7% | 21.6% | 5.6% |
+| Slow | 1.4% | 8.8% | 60.8% | 29.1% |
+| Free | 0.0% | 0.1% | 1.2% | 98.7% |
+
+| 120 min, observed | Severe | Congested | Slow | Free |
+| --- | --- | --- | --- | --- |
+| Severe | 62.9% | 21.7% | 8.8% | 6.6% |
+| Congested | 10.8% | 45.7% | 28.5% | 15.0% |
+| Slow | 2.2% | 9.0% | 45.5% | 43.3% |
+| Free | 0.1% | 0.3% | 1.7% | 97.9% |
+
+Most errors are one level apart. The Forecast Center shows the matrix of every horizon, and `levels.md` has the numbers of readings for the model and the baseline.
+
 ## Leakage checks
 
 The `audit` stage runs before any training and stops the run if a check fails. The tests repeat the checks on artificial data.
@@ -209,6 +261,7 @@ The interval between two forecasts determines the size of the database:
 | `traffic.forecast_sensors` | 317 | Free-flow speed used by the model |
 | `traffic.speed_forecasts` | 2,177,348 | Issue time, target time, horizon, forecast, interval and later observed speed |
 | `traffic.observed_speeds` | 273,854 | Usable readings per sensor and hour |
+| `traffic.forecast_level_results` | 1 | Results by congestion level, written by `levels` |
 
 The tables take 285 MB including their indexes.
 

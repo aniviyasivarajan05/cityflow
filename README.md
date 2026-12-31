@@ -2,7 +2,7 @@
 
 CityFlow is an intelligent urban mobility platform for traffic forecasting, congestion analysis, routing and simulation. The pilot city is Thrissur, Kerala, India, and the city is set through configuration.
 
-The current release provides an Overview page with an interactive city map, current weather and air quality, 24-hour forecast charts and system status, a Traffic Analytics page with historical freeway speeds from the San Francisco Bay Area, a Forecast Center that replays speed forecasts for past times in the same region, a Road Network page with the drivable roads of the pilot city, a Route Planner that compares routes by car on these roads, a City Traffic page with a simulated weekday in the city centre, and a Digital Twin that closes roads in this simulation and compares the traffic. It is backed by an API with PostGIS and Redis. The mobility modules are listed under [Roadmap](#roadmap).
+The current release provides an Overview page with an interactive city map, current weather and air quality, 24-hour forecast charts and system status, a Traffic Analytics page with historical freeway speeds from the San Francisco Bay Area, a Forecast Center that replays speed forecasts for past times in the same region, an Incident Center with alerts of unusual traffic in historical and in simulated data, a Road Network page with the drivable roads of the pilot city, a Route Planner that compares routes by car on these roads, a City Traffic page with a simulated weekday in the city centre, and a Digital Twin that closes roads in this simulation and compares the traffic. It is backed by an API with PostGIS and Redis. The mobility modules are listed under [Roadmap](#roadmap).
 
 ## Architecture
 
@@ -144,6 +144,8 @@ The Forecast Center at http://localhost:3000/forecasts shows what the saved mode
 
 See [docs/forecasting.md](docs/forecasting.md) for the method and results and [docs/model-card.md](docs/model-card.md) for the intended use and limitations.
 
+`forecasting levels` scores the same forecasts by congestion level and takes about 15 seconds.
+
 ## Traffic simulation
 
 `simulation/` simulates a weekday from 06:00 to 22:00 around Swaraj Round with [Eclipse SUMO](https://eclipse.dev/sumo/). There are no traffic counts for the city, so the traffic follows documented assumptions, some of them adjusted to a speed survey from 2004. **The results are not measurements.** The package has its own virtual environment, which includes SUMO, and needs the road network in PostgreSQL:
@@ -168,6 +170,21 @@ If the virtual environment is older than this page, install `simulation\requirem
 
 The results show what happens in the simulation and must not be used to plan a closure. Emergency vehicle access is not modelled. See [docs/digital-twin.md](docs/digital-twin.md) for the demand levels, the method, the results of the examples and the limitations.
 
+## Incident Center
+
+The Incident Center at http://localhost:3000/incidents lists unusual traffic from two separate sources: a replay of PEMS-BAY readings from May and June 2017, and simulated days in central Thrissur. An alert shows that traffic was unusual or that a sensor failed. **The cause is unknown**, and an alert is not an accident report. The page is not connected to any present traffic.
+
+`alerts/` finds the alerts. It uses the environment of the forecasting package and needs the output of the data pipeline, the traffic simulation and PostgreSQL:
+
+```powershell
+.\.venv-simulation\Scripts\python.exe -m simulation days
+.\.venv-forecasting\Scripts\python.exe -m alerts run
+```
+
+`simulation days` simulates ten more days in about 40 minutes. `alerts run` compares three methods, evaluates them, and loads the alerts in about 3 minutes. The test period is meant to be used once, so a second `alerts run` needs `--allow-retest`. The single commands `replay`, `simulated` and `load` can be repeated freely. A second load adds no duplicates and keeps the status of every alert. The status can be changed on the page. There are no user accounts, so the history does not say who made a change.
+
+The congestion levels free, slow, congested and severe are defined once, in [shared/congestion-levels.json](shared/congestion-levels.json), for all pages. See [docs/alerts.md](docs/alerts.md) for the levels, the method, the results and the limitations.
+
 ## API
 
 | Endpoint | Response |
@@ -190,6 +207,12 @@ The results show what happens in the simulation and must not be used to plan a c
 | `GET /api/v1/forecasts/network` | Forecasts of all sensors at `issued_at` for one `horizon`, largest slowdown first |
 | `GET /api/v1/forecasts/sensors/{sensor_id}` | Speeds before `issued_at`, forecasts with 80% intervals and speeds afterwards |
 | `GET /api/v1/forecasts/accuracy` | Test errors by model and horizon, overall and in congestion |
+| `GET /api/v1/forecasts/levels` | Observed against forecast congestion levels by horizon, with a simple baseline |
+| `GET /api/v1/alerts/info` | Both sources of alerts with their method, evaluation and numbers |
+| `GET /api/v1/alerts` | Alerts of one `source`; `kind`, `severity`, `status`, `start_date`, `end_date`, `simulated_day`, `sort`, `limit` and `offset` |
+| `GET /api/v1/alerts/points` | Places of all alerts that match the same filters, for a map |
+| `GET /api/v1/alerts/{id}` | Reason, places, actual and normal speeds and the history of the status; 404 if unknown |
+| `POST /api/v1/alerts/{id}/status` | Changes the status, with an optional `note`; 409 if the alert has another status than `expected_status` |
 | `GET /api/v1/network/summary` | Road network: size, length by class, mapped shares, excluded parts, source and data date |
 | `GET /api/v1/network/roads` | Named roads that match `query`; `limit` |
 | `GET /api/v1/network/segments/{segment_id}` | One road segment, with each value marked as mapped or assumed; 404 if unknown |
@@ -212,6 +235,8 @@ The analytics endpoints accept `start_date`, `end_date` and `day_type` (`all`, `
 
 The forecast endpoints return 404 for an unknown time or sensor and 503 with the message "Forecasts have not been loaded" until `forecasting replay` has run. `issued_at` needs a time zone, `horizon` is 15, 30, 60 or 120 minutes, and `limit` is at most 500.
 
+The alert endpoints return 503 with the message "Alerts have not been loaded" until `alerts load` has run. `source` is `historical_replay` or `simulated`, and `limit` is at most 100.
+
 The road network endpoints return 503 with the message "The road network has not been loaded" until `data_pipeline network` has run for the configured city. The same applies to the route endpoints, which return 404 if there is no legal route and 422 if a place is too far from a road or outside the area.
 
 The simulation endpoints return 503 with the message "Simulated traffic has not been loaded" until `simulation run` or `simulation load` has run for the stored road network.
@@ -224,6 +249,7 @@ The Digital Twin endpoints return 503 with the message "The Digital Twin has not
 .\.venv\Scripts\python.exe -m pytest backend
 .\.venv-pipeline\Scripts\python.exe -m pytest data_pipeline
 .\.venv-forecasting\Scripts\python.exe -m pytest forecasting
+.\.venv-forecasting\Scripts\python.exe -m pytest alerts
 .\.venv-simulation\Scripts\python.exe -m pytest simulation
 npm.cmd --prefix frontend run lint
 npm.cmd --prefix frontend run typecheck
@@ -232,7 +258,7 @@ npm.cmd --prefix frontend run build
 docker compose config --quiet
 ```
 
-The tests do not need a running backend or an internet connection. The database tests of the pipeline, the forecast replay, the simulation and the traffic, road network, route, simulation and Digital Twin endpoints create temporary databases and are skipped when PostgreSQL is not running. All other tests run without Docker. The simulation tests run SUMO on a small invented town for a few seconds.
+The tests do not need a running backend or an internet connection. The database tests of the pipeline, the forecasts, the alerts, the simulation and the traffic, alert, road network, route, simulation and Digital Twin endpoints create temporary databases and are skipped when PostgreSQL is not running. All other tests run without Docker. The tests of the alerts use small invented readings and need neither the dataset nor a simulation. The simulation tests run SUMO on a small invented town for a few seconds.
 
 ## Data and map attribution
 
@@ -247,7 +273,7 @@ The tests do not need a running backend or an internet connection. The database 
 | [TAG Data Book](https://www.gov.uk/government/publications/tag-data-book) | Fuel and CO₂ of a petrol car, UK Department for Transport | [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
 | [PEMS-BAY](https://doi.org/10.5281/zenodo.5146275) | Historical freeway speeds, San Francisco Bay Area | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
-Map, weather and air quality attribution appears on the map and at the foot of each page, and must stay visible. OpenStreetMap is also credited at the foot of the Road Network, Route Planner, City Traffic and Digital Twin pages, and the source of the CO₂ estimate at the foot of the Route Planner. Traffic data is credited at the foot of the Traffic Analytics and Forecast Center pages. Weather and air quality values are model estimates for the city coordinates, not readings from local sensors.
+Map, weather and air quality attribution appears on the map and at the foot of each page, and must stay visible. OpenStreetMap is also credited at the foot of the Road Network, Route Planner, City Traffic, Digital Twin and Incident Center pages, and the source of the CO₂ estimate at the foot of the Route Planner. Traffic data is credited at the foot of the Traffic Analytics, Forecast Center and Incident Center pages. Weather and air quality values are model estimates for the city coordinates, not readings from local sensors.
 
 ## Roadmap
 

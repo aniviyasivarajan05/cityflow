@@ -24,6 +24,7 @@ REQUESTS = [
     ("/network", AT),
     ("/sensors/101", AT),
     ("/accuracy", {}),
+    ("/levels", {}),
 ]
 
 METRICS = {"windows": 10, "mae": 2.1234, "rmse": 4.5, "mape": 3.456}
@@ -67,6 +68,33 @@ DETAILS = {
     },
 }
 
+LEVEL_KEYS = ("severe", "congested", "slow", "free")
+SCORES = {
+    "matrix": [[2, 1, 0, 0], [0, 1, 0, 0], [0, 0, 3, 1], [0, 0, 0, 9]],
+    "recall": dict(zip(LEVEL_KEYS, (0.666667, 1, 0.75, 1), strict=True)),
+    "precision": dict(zip(LEVEL_KEYS, (1, 0.5, 1, None), strict=True)),
+    "accuracy": 0.882353,
+    "average_recall": 0.854167,
+    "congestion_recall": 1.0,
+    "congestion_precision": 1.0,
+}
+LEVEL_RESULTS = {
+    "levels": [
+        {"key": key, "label": key.title(), "from_ratio": ratio}
+        for key, ratio in zip(LEVEL_KEYS, (0, 0.5, 0.7, 0.85), strict=True)
+    ],
+    "horizons": {
+        str(minutes): {
+            "windows": 17,
+            "observed": {},
+            "model": SCORES,
+            "baseline": {"name": "last_value", "label": "Last value", **SCORES},
+            "average_recall_difference": [0.01, 0.03],
+        }
+        for minutes in HORIZONS
+    },
+}
+
 
 async def create_tables(connection: asyncpg.Connection) -> None:
     for statement in read_migrations():
@@ -91,6 +119,11 @@ async def fill(connection: asyncpg.Connection) -> None:
         source,
         ISSUED,
         json.dumps(DETAILS),
+    )
+    await connection.execute(
+        "INSERT INTO traffic.forecast_level_results (run_id, results) VALUES ($1, $2)",
+        run,
+        json.dumps(LEVEL_RESULTS),
     )
     ids = [
         await connection.fetchval(
@@ -367,3 +400,31 @@ def test_unavailable_database_is_reported(
         response = client.get(f"{BASE}{path}", params=params)
 
     assert get_message(response, 503) == "Forecasts are temporarily unavailable"
+
+
+def test_levels_compare_the_model_with_a_baseline(api: TestClient) -> None:
+    results = get(api, "/levels")
+
+    assert [level["from_ratio"] for level in results["levels"]] == [0, 0.5, 0.7, 0.85]
+    assert [row["horizon_minutes"] for row in results["horizons"]] == HORIZONS
+    first = results["horizons"][0]
+    assert sum(map(sum, first["model"]["matrix"])) == first["windows"]
+    assert first["baseline"]["label"] == "Last value"
+    assert first["model"]["recall"]["severe"] == 0.666667
+    assert first["model"]["precision"]["free"] is None
+    assert first["average_recall_difference"] == [0.01, 0.03]
+
+
+def test_missing_level_results_are_reported(api: TestClient, database: Settings) -> None:
+    from test_digital_twin import execute
+
+    rows = execute(database, "DELETE FROM traffic.forecast_level_results RETURNING *")
+    try:
+        assert "congestion level" in get_message(api.get(f"{BASE}/levels"), 503)
+    finally:
+        execute(
+            database,
+            "INSERT INTO traffic.forecast_level_results (run_id, results) VALUES ($1, $2)",
+            rows[0]["run_id"],
+            rows[0]["results"],
+        )

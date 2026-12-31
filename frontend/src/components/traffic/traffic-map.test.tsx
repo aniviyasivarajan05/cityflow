@@ -87,7 +87,7 @@ test("adds the roads once and only changes their values", () => {
 test("describes the road near the pointer in words", () => {
   render(<TrafficMap {...createProps()} />);
   pointAt(1001);
-  expect(screen.getByText("12.3 km/h, 31% of free flow")).toBeTruthy();
+  expect(screen.getByText("12.3 km/h, 31% of free flow, severe")).toBeTruthy();
   pointAt(2000);
   expect(screen.getByText("Too few vehicles")).toBeTruthy();
   pointAt(3000);

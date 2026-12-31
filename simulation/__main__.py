@@ -7,6 +7,7 @@ from redis.exceptions import RedisError
 
 from data_pipeline.errors import PipelineError
 from simulation.closures import ScenarioRunner
+from simulation.days import DayRunner, read_day_settings, run_control
 from simulation.errors import SimulationError
 from simulation.report import write_report
 from simulation.scenarios import read_settings
@@ -60,6 +61,27 @@ def run_worker(workflow: Workflow) -> None:
         logger.info("The worker has stopped")
 
 
+def run_days(workflow: Workflow) -> None:
+    summary = DayRunner(workflow, read_day_settings()).run()
+    for run in summary["runs"]:
+        logger.info("%s", run)
+
+
+def run_unused_road(workflow: Workflow) -> None:
+    result = run_control(ScenarioRunner(workflow, read_settings()), read_day_settings())
+    logger.info(
+        "%d of %d roads differ clearly, %d of them with at least 10 vehicles",
+        result["roads_clear"],
+        result["roads"],
+        result["roads_clear_with_traffic"],
+    )
+
+
+DAY_COMMANDS = {
+    "days": (run_days, "simulate further normal days and days with incidents"),
+    "control": (run_unused_road, "close an almost unused road, which should change nothing"),
+}
+
 TWIN_COMMANDS = {
     "setup": (run_setup, "store the settings of the Digital Twin for the API"),
     "examples": (run_examples, "add the example scenarios to the queue"),
@@ -84,7 +106,7 @@ def main(arguments: list[str] | None = None) -> int:
     trials = commands.add_parser("trials", help="compare settings on short runs")
     trials.add_argument("names", nargs="*", help="only these trials of trials.toml")
     commands.add_parser("run", help="run every stage above in order")
-    for name, (_, description) in TWIN_COMMANDS.items():
+    for name, (_, description) in (DAY_COMMANDS | TWIN_COMMANDS).items():
         commands.add_parser(name, help=description)
     chosen_arguments = parser.parse_args(arguments)
     command = chosen_arguments.command
@@ -99,8 +121,8 @@ def main(arguments: list[str] | None = None) -> int:
                 raise SimulationError(f"Unknown trials: {', '.join(sorted(unknown))}")
             run_trials(workflow, names or None)
             return 0
-        if command in TWIN_COMMANDS:
-            TWIN_COMMANDS[command][0](workflow)
+        if command in DAY_COMMANDS | TWIN_COMMANDS:
+            (DAY_COMMANDS | TWIN_COMMANDS)[command][0](workflow)
             return 0
         # The test is part of the simulate stage.
         chosen = [name for name in STAGES if name != "test"] if command == "run" else [command]

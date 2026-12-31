@@ -55,6 +55,11 @@ class RunFolder:
         return self.path / "people.add.xml"
 
     @property
+    def incidents(self) -> Path:
+        """Vehicles that block a lane and slow sections. Only days with incidents have it."""
+        return self.path / "incidents.add.xml"
+
+    @property
     def stops(self) -> Path:
         return self.path / "stops.xml"
 
@@ -138,16 +143,22 @@ def simulate(
     signals: dict[str, tuple[int, float, bool]] | None = None,
     test_cars: Sequence[tuple[float, str]] = (),
     people: bool = True,
+    incidents: str | None = None,
 ) -> dict:
-    """Run one simulation, or return the result of an earlier one with the same input."""
+    """Run one simulation, or return the result of an earlier one with the same input.
+
+    `incidents` is a further file for SUMO.
+    """
     test_cars = [car for car in test_cars if begin <= car[0] < (end or math.inf)]
     write_trips(trips, assumptions, folder.trips, test_cars)
     groups = write_crossings(
         folder.people, signals or {}, assumptions, seed if people else None
     )
-    checksum = hashlib.sha256(
-        folder.trips.read_bytes() + folder.people.read_bytes()
-    ).hexdigest()
+    content = folder.trips.read_bytes() + folder.people.read_bytes()
+    if incidents is not None:
+        folder.incidents.write_text(incidents, encoding="utf-8")
+        content += folder.incidents.read_bytes()
+    checksum = hashlib.sha256(content).hexdigest()
     if folder.result.exists():
         result = read_json(folder.result)
         if result.get("trips_sha256") == checksum:
@@ -155,9 +166,10 @@ def simulate(
             return result
         folder.result.unlink()
     write_outputs(folder, record_from, interval)
-    seconds = run_program(
-        "sumo", build_options(net, folder, assumptions, seed, begin, end), folder.log
-    )
+    options = build_options(net, folder, assumptions, seed, begin, end)
+    if incidents is not None:
+        options[options.index("--additional-files") + 1] += f",{folder.incidents}"
+    seconds = run_program("sumo", options, folder.log)
     result = {
         "seed": seed,
         "wall_seconds": round(seconds, 1),
@@ -181,6 +193,7 @@ def simulate_day(
     seed: int,
     signals: dict[str, tuple[int, float, bool]] | None = None,
     test_cars: Sequence[tuple[float, str]] = (),
+    incidents: str | None = None,
 ) -> dict:
     return simulate(
         net,
@@ -193,6 +206,7 @@ def simulate_day(
         record_from=START_HOUR * 3600,
         signals=signals,
         test_cars=test_cars,
+        incidents=incidents,
     )
 
 

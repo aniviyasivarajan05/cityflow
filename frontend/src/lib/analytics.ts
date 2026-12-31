@@ -130,15 +130,6 @@ export interface ScaleStep {
   color: string;
 }
 
-/** Average speed as a share of the free-flow speed, slowest first. */
-export const SPEED_RATIO_STEPS: ScaleStep[] = [
-  { from: 0, label: "Below 80%", color: "var(--color-scale-5)" },
-  { from: 0.8, label: "80 to 85%", color: "var(--color-scale-4)" },
-  { from: 0.85, label: "85 to 90%", color: "var(--color-scale-3)" },
-  { from: 0.9, label: "90 to 95%", color: "var(--color-scale-2)" },
-  { from: 0.95, label: "95% or more", color: "var(--color-scale-1)" },
-];
-
 /** Share of congested readings. */
 export const CONGESTION_STEPS: ScaleStep[] = [
   { from: 0, label: "Below 2%", color: "var(--color-scale-0)" },

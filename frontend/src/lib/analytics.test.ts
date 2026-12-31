@@ -3,15 +3,13 @@ import {
   CONGESTION_STEPS,
   formatPeriod,
   getStep,
-  SPEED_RATIO_STEPS,
   toQuery,
 } from "@/lib/analytics";
 import { dataset } from "@/test/analytics-fixtures";
 
 test("a value on a boundary belongs to the higher step", () => {
-  expect(getStep(SPEED_RATIO_STEPS, 0.7999).label).toBe("Below 80%");
-  expect(getStep(SPEED_RATIO_STEPS, 0.8).label).toBe("80 to 85%");
-  expect(getStep(SPEED_RATIO_STEPS, 1.02).label).toBe("95% or more");
+  expect(getStep(CONGESTION_STEPS, 0.0999).label).toBe("2 to 10%");
+  expect(getStep(CONGESTION_STEPS, 0.1).label).toBe("10 to 20%");
   expect(getStep(CONGESTION_STEPS, 0).label).toBe("Below 2%");
 });
 

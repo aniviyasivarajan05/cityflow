@@ -1,3 +1,4 @@
+import { getLevelName } from "@/lib/congestion";
 import { formatDecimal } from "@/lib/format";
 import { getClassLabel } from "@/lib/network";
 import { getRoadLabel, type NetworkState } from "@/lib/simulation";
@@ -49,7 +50,14 @@ export function SlowestRoads({ state, selected, onSelect }: SlowestRoadsProps) {
                 </span>
               </th>
               <td className={`${cell} font-semibold`}>
-                {road.speed_ratio !== null && `${formatDecimal(100 * road.speed_ratio)}%`}
+                {road.speed_ratio !== null && (
+                  <>
+                    {formatDecimal(100 * road.speed_ratio)}%
+                    <span className="block text-xs font-normal text-ink-muted">
+                      {getLevelName(road.speed_ratio)}
+                    </span>
+                  </>
+                )}
               </td>
               <td className={cell}>
                 {road.speed_kmh !== null && formatDecimal(road.speed_kmh)}

@@ -70,7 +70,6 @@ These optional variables in `.env` adjust the rules. After a change, run `valida
 | `PIPELINE_NIGHT_START_HOUR`, `PIPELINE_NIGHT_END_HOUR` | 22, 7 | Local hours between which steady traffic is kept |
 | `PIPELINE_INPUT_READINGS` | 12 | Input readings of a forecast window |
 | `PIPELINE_HORIZON_READINGS` | 12 | Target readings of a forecast window |
-| `PIPELINE_CONGESTION_RATIO` | 0.7 | Share of the free-flow speed below which traffic is congested |
 | `PIPELINE_FREE_FLOW_PERCENTILE` | 85 | Percentile of low-traffic speeds used as free-flow speed |
 | `PIPELINE_FREE_FLOW_MIN_NIGHTS` | 12 | Nights of usable readings a sensor needs for a free-flow speed |
 
@@ -177,7 +176,7 @@ The `analyse` stage uses observed readings that are not duplicated. Filled, miss
 | --- | --- |
 | Free-flow speed | 85th percentile of the speeds of a sensor from 22:00 to 05:00, for sensors with at least 12 nights of usable readings |
 | Speed ratio | Observed speed ÷ free-flow speed of the same sensor |
-| Congested | Speed ratio below 0.70 |
+| Congested | Speed ratio below 0.70, which includes the levels congested and severe |
 | Congestion rate | Congested readings ÷ analysed readings |
 | Average speed | Sum of the analysed speeds ÷ number of analysed readings |
 | Coverage | Analysed readings ÷ all expected readings |
@@ -199,6 +198,8 @@ At weekday peaks (07:00 to 10:00 and 15:00 to 19:00) the readings form a large g
 | 0.80 to 0.85 | 6.31% |
 
 Readings are rarest around 0.60 to 0.70 and increase steadily above. 0.70 is the upper end of this gap. It marks 26.2% of weekday peak readings as congested but only 0.17% in low-traffic hours. The gap is shallow, so the exact value is a choice: with 0.60 the overall congestion rate is 5.3%, with 0.70 it is 6.9% and with 0.80 it is 9.5%. The quality report compares all of them.
+
+The limit is part of the [congestion levels](alerts.md#congestion-levels), which all pages share. It is defined in `shared/congestion-levels.json` and is no longer a setting of the pipeline.
 
 ### Time patterns
 

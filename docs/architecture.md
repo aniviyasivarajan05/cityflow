@@ -8,6 +8,8 @@
 | Backend | `backend/` | HTTP API, configuration and service checks |
 | Data pipeline | `data_pipeline/` | Import and analysis of historical traffic data and of the road network |
 | Forecasting | `forecasting/` | Training, evaluation and replay of speed forecasts on historical data |
+| Alerts | `alerts/` | Detection and evaluation of unusual traffic in historical readings and on simulated days |
+| Shared definitions | `shared/` | Congestion levels, read by all other parts |
 | Simulation | `simulation/` | Simulated weekday traffic in the city centre with Eclipse SUMO, and the worker of the Digital Twin |
 | PostgreSQL with PostGIS | `docker-compose.yml` | Relational and geospatial storage |
 | Redis | `docker-compose.yml` | Cache for weather, air quality, traffic analytics, forecasts, road network figures and simulated traffic, and queue of the Digital Twin |
@@ -15,7 +17,7 @@
 | OpenFreeMap | External service | Map style and tiles |
 | Overpass API | External service | OpenStreetMap roads, requested once by the data pipeline |
 
-PostgreSQL stores the historical traffic data and the replayed forecasts in the `traffic` schema. The backend only reads these, for the Traffic Analytics and Forecast Center pages. The road network of the city is in the `network` schema. Simulated traffic is kept apart from measured data in the `simulation` schema. The scenarios of the Digital Twin in this schema are the only rows that the backend writes.
+PostgreSQL stores the historical traffic data and the replayed forecasts in the `traffic` schema. The backend only reads these, for the Traffic Analytics and Forecast Center pages. The road network of the city is in the `network` schema. Simulated traffic is kept apart from measured data in the `simulation` schema. Alerts from both sources are in the `alerts` schema, each with its source. The backend writes only two things: the scenarios of the Digital Twin, and the status of alerts with its history.
 
 ## How the components connect
 
@@ -28,6 +30,7 @@ PostgreSQL stores the historical traffic data and the replayed forecasts in the 
 7. The forecasting package runs on demand from the command line. It reads the Parquet files and writes models and reports below `data/forecasting/`. Its `replay` command loads forecasts for past times into PostgreSQL. The backend reads these and never loads a model. See [forecasting.md](forecasting.md).
 8. The simulation package runs on demand from the command line. It builds a SUMO network from the saved OpenStreetMap extract and the stored road segments, adds bus stops and crossings, runs SUMO as a separate process for each repetition, writes its files below `data/simulation/` and loads summaries into PostgreSQL. The backend reads these and never starts a simulation. See [simulation.md](simulation.md).
 9. For the Digital Twin, the backend checks a scenario, stores it in PostgreSQL and adds its id to a list in Redis. The worker, `simulation worker`, is a separate process on the host. It takes one scenario at a time, runs SUMO with and without the closure and stores progress and results in PostgreSQL. See [digital-twin.md](digital-twin.md).
+10. The alerts package runs on demand from the command line in the environment of the forecasting package. It reads the Parquet files of the data pipeline and of `simulation days`, writes its results below `data/alerts/` and loads alerts into PostgreSQL. The backend reads these and never runs a detection. See [alerts.md](alerts.md).
 
 Both data services listen on `127.0.0.1` only, so other machines on the network cannot reach them. Host port 5433 avoids a clash with a local PostgreSQL installation.
 
@@ -40,7 +43,7 @@ Both data services listen on `127.0.0.1` only, so other machines on the network 
 | `app/api/v1/` | Version 1 endpoints |
 | `app/core/` | Settings, logging and error handling |
 | `app/schemas/` | Response models |
-| `app/services/` | Open-Meteo client, traffic analytics, forecasts, road network, route planner, simulated traffic and response cache |
+| `app/services/` | Open-Meteo client, traffic analytics, forecasts, alerts, road network, route planner, simulated traffic and response cache |
 | `app/routing/` | Road graph in memory, search, alternatives, estimates and directions |
 | `app/database/` | PostgreSQL and Redis connections and readiness checks |
 
@@ -122,12 +125,23 @@ See [data-pipeline.md](data-pipeline.md#traffic-analysis) for definitions and fo
 - Results belong to one version of the road network. After another network is loaded, the endpoints return 503 until the simulation has been repeated.
 - `/info`, `/roads` and `/network` are cached for `ANALYTICS_CACHE_SECONDS`. The key contains the identifier and the loading time of the results, so replaced results are never served from the cache. Every response names its `version`, and the page asks to load again if two versions meet. The behaviour without Redis is the same as for traffic analytics.
 
-**Digital Twin.** The endpoints under `/api/v1/digital-twin` manage scenarios with closed roads. They are the only ones that accept `POST`. See [digital-twin.md](digital-twin.md) for the rules, the states and the method.
+**Digital Twin.** The endpoints under `/api/v1/digital-twin` manage scenarios with closed roads. See [digital-twin.md](digital-twin.md) for the rules, the states and the method.
 
 - `POST /scenarios` checks times, roads and isolated areas in the API, without SUMO, on a graph that the worker stores. Messages explain the rule that was broken, and the page shows them as they are.
 - PostgreSQL holds the state of every scenario. Redis only passes ids to the worker, so its loss does not lose a scenario. If Redis cannot be reached, nothing is added and the response is 503.
 - `worker.state` is `running`, `stopped` or, without Redis, `unknown`. It comes from a key in Redis that the worker renews and that expires after 20 seconds.
 - Responses are not cached, because states change within seconds.
+
+**Unusual traffic.** The endpoints under `/api/v1/alerts` read the alerts stored by [`alerts load`](alerts.md) and change their status.
+
+- `source` is required and is `historical_replay` or `simulated`, so the two are never mixed. Alerts of the replay have times with a zone, and `start_date` and `end_date` are local to the data. Simulated alerts have the number of a day and local times, because simulated days have no date. A filter of the other source returns 422.
+- `/points` accepts the same filters as the list and has no pages, so the map shows every alert that the list contains.
+- `POST /{id}/status` locks the alert, compares `expected_status` with the stored status, and writes the new status and its history in one transaction. If another change came first, it returns 409 and changes nothing. A note is optional and has at most 500 characters.
+- There are no user accounts. The history has times and notes but no names, and the endpoint accepts changes from everyone who can reach the API.
+- Responses are not cached, because a status can change at any time.
+- If the tables or the alerts are missing, the endpoints return 503 with the message "Alerts have not been loaded".
+
+**Congestion levels.** `app/core/levels.py` reads `shared/congestion-levels.json`. The frontend includes the same file when it is built (`NEXT_PUBLIC_CONGESTION_LEVELS` in `next.config.ts`), and the Python packages read it through `data_pipeline/levels.py`. After a change of the file, restart the backend and build the frontend again. The stored congestion rates, forecasts and simulation results must then be calculated again as well.
 
 **Errors.** Failed requests share one format:
 
@@ -156,6 +170,10 @@ The Traffic Analytics page shows historical data from the San Francisco Bay Area
 
 The Forecast Center replays past forecasts for the same region and marks this beside its title. It opens on the time suggested by `/forecasts/times`. Date, time and horizon apply to the summary, the map, the sensor and the list of slowdowns, and the page names both the time of the forecast and the time it is for. The accuracy tables and the main factors always cover the whole test period. Speeds observed before the forecast are drawn as a solid line, forecasts as points with interval bars, and speeds observed afterwards as a dotted line on a grey background. A table repeats the forecasts and says when a speed fell outside its interval. If the forecasts are not loaded, the page says so and offers a retry.
 
+The Incident Center switches between two sources that cover different areas, so the top bar names both areas and has no clock. The label of the source stands beside the title and in every panel with alerts. Filters, pages and the selection belong to one source. Marks on the map grow with the severity, and sensors with faults only are hollow. Severity, kind and status always appear in words. A click on a place with several alerts goes on to the next one. The map needs a pointer, whereas the list selects every alert with the keyboard. The chart shows the actual speed as a solid line and the normal speed as dashed lines, with the alert on a grey background. After a refused change of the status, the page shows the reason and loads the alert again.
+
+The maps of Traffic Analytics, the Forecast Center and City Traffic use the same steps, which name the congestion level. The level free has two shades, divided at 95%, because most traffic is free.
+
 The Road Network page shows the city, so the top bar keeps its name and clock. The map draws the vector tiles of the API and can colour roads by class, by the source of the speed or by their part in the routing network. The last two views use a dashed line for assumed speeds and excluded roads, so they do not depend on colour. Details mark each value as mapped or assumed. The map itself needs a pointer, whereas the search and the list of junctions give access to roads and junctions with the keyboard. If tiles fail, the map says so and requests them again on demand.
 
 The Route Planner sets start and destination by road name or by a click on the map. Routes differ by colour, line pattern and number. After a closure, the original route stays on the map as a dotted line, and the comparison shows the difference. Everything also works with the keyboard: places come from the search or the centre of the map, which the arrow keys move, and roads can be closed from the list of directions.
@@ -178,4 +196,4 @@ To add a page, create its route in `src/app/` and add an entry to `src/config/na
 
 ## Configuration
 
-The root `.env` file is shared by Docker Compose, the backend, the frontend and the data pipeline. Real environment variables take precedence over the file. Only `NEXT_PUBLIC_API_BASE_URL` and `LIVE_DATA_CACHE_SECONDS` are included in the browser bundle, and their values are fixed when the frontend is built.
+The root `.env` file is shared by Docker Compose, the backend, the frontend and the data pipeline. Real environment variables take precedence over the file. Only `NEXT_PUBLIC_API_BASE_URL`, `LIVE_DATA_CACHE_SECONDS` and the congestion levels are included in the browser bundle, and their values are fixed when the frontend is built.

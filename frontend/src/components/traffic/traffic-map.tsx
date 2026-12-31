@@ -10,12 +10,12 @@ import { useEffect, useMemo, useState } from "react";
 import { ChartTooltip } from "@/components/analytics/chart-tooltip";
 import { BaseMap, type MapView } from "@/components/base-map";
 import { MapTooltip } from "@/components/map-tooltip";
+import { getLevelName, RATIO_STEPS } from "@/lib/congestion";
 import { formatDecimal, formatPercent } from "@/lib/format";
 import { getFirstLabelLayer, resolveColor } from "@/lib/map";
 import { getAreaBounds } from "@/lib/network";
 import {
   getRoadLabel,
-  RATIO_STEPS,
   type SegmentState,
   type SimulatedRoad,
   type SimulationInfo,
@@ -153,7 +153,8 @@ function describe(state: SegmentState | undefined): string {
   if (!state) return "No result";
   if (state.speed_kmh === null || state.speed_ratio === null) return "Too few vehicles";
   const ratio = formatPercent(state.speed_ratio);
-  return `${formatDecimal(state.speed_kmh)} km/h, ${ratio} of free flow`;
+  const level = getLevelName(state.speed_ratio).toLowerCase();
+  return `${formatDecimal(state.speed_kmh)} km/h, ${ratio} of free flow, ${level}`;
 }
 
 function TrafficLayers({ map, roads, segments, selected, onSelect }: TrafficLayersProps) {

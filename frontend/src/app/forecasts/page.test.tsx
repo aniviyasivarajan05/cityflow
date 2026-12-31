@@ -33,7 +33,9 @@ const getRequests = (path: string) =>
   fetchMock.mock.calls
     .map(([url]) => decodeURIComponent(url))
     .filter((url) => url.includes(path));
-const getButton = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
+/** The controls of the replay come first. The results by level have their own horizons. */
+const getButton = (name: string) =>
+  screen.getAllByRole<HTMLButtonElement>("button", { name })[0];
 /** Answers one kind of request differently. */
 const replace = (path: string, create: (url: URL) => Response) =>
   fetchMock.mockImplementation(async (url) =>
@@ -111,7 +113,7 @@ test("ranks slowdowns and leaves missing outcomes empty", async () => {
     .getAllByRole("row")
     .slice(1)
     .map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
-  expect(first?.slice(1)).toEqual(["13.2", "14.8", "13.5%", "11.8"]);
+  expect(first?.slice(1)).toEqual(["13.2", "14.8", "13.5%Severe", "11.8"]);
   expect(second?.at(-1)).toBe("None");
 });
 
@@ -207,4 +209,36 @@ test("reports a failed part and keeps the others", async () => {
 
   expect(await screen.findByText("The forecast summary could not be loaded.")).toBeTruthy();
   expect(await screen.findByRole("table", { name: /^All conditions/ })).toBeTruthy();
+});
+
+test("shows how well each congestion level is forecast", async () => {
+  renderPage();
+  const recall = await screen.findByRole("table", {
+    name: "Share of each observed level that was forecast",
+  });
+  const getCells = (table: HTMLElement, name: string) =>
+    within(within(table).getByRole("rowheader", { name }).closest("tr")!)
+      .getAllByRole("cell")
+      .map(({ textContent }) => textContent);
+  expect(getCells(recall, "Model")).toEqual(["80.0%", "60.0%", "50.0%", "98.0%", "72.0%"]);
+  expect(getCells(recall, "Last value (baseline)")[0]).toBe("75.0%");
+  const matrix = screen.getByRole("table", { name: /^Observed against forecast levels/ });
+  // Shares of each observed level, then its number of readings
+  expect(getCells(matrix, "Free")).toEqual(["0.0%", "1.0%", "1.0%", "98.0%", "1,000"]);
+  expect(screen.getByText(/1\.4 to 2\.4 percentage points above/)).toBeTruthy();
+  expect(screen.queryByText(/not clear/)).toBeNull();
+
+  const choice = within(screen.getByRole("group", { name: "Horizon of the results" }));
+  fireEvent.click(choice.getByRole("button", { name: "120 min" }));
+  expect(screen.getByText(/This difference is not clear/)).toBeTruthy();
+  expect(screen.getByText(/finds fewer severe readings than the baseline/)).toBeTruthy();
+});
+
+test("missing results by level do not hide the forecasts", async () => {
+  replace("/levels", notLoaded);
+  renderPage();
+  expect(
+    await screen.findByText("The results by congestion level could not be loaded."),
+  ).toBeTruthy();
+  expect(await screen.findByText("Sensor 2 on the map")).toBeTruthy();
 });

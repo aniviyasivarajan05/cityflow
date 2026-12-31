@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.v1 import (
+    alerts,
     analytics,
     city,
     digital_twin,
@@ -22,3 +23,4 @@ router.include_router(network.router)
 router.include_router(routes.router)
 router.include_router(simulation.router)
 router.include_router(digital_twin.router)
+router.include_router(alerts.router)

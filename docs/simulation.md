@@ -27,7 +27,7 @@ SUMO 1.29.0 is installed as a Python package with programs for Windows. Nothing 
 | `load` | Tables in the `simulation` schema of PostgreSQL, after applying the Alembic migrations |
 | `report` | `simulation-report.md` in `results/`, with the warnings by junction and all junctions on main roads that rest on a guess |
 
-`run` performs all of them. `simulation trials` is separate and compares settings on short runs, see [Adjustment](#adjustment). It takes about 35 minutes for all trials, or less with names, for example `simulation trials demand-base`.
+`run` performs all of them. `simulation days` adds five normal days and five days with incidents for the [detection of unusual traffic](alerts.md#simulated-days), defined in `simulation/incidents.toml`. It takes about 40 minutes, and City Traffic does not use these days. `simulation control` checks in about 6 minutes that closing an almost unused road changes nothing. `simulation trials` is separate and compares settings on short runs, see [Adjustment](#adjustment). It takes about 35 minutes for all trials, or less with names, for example `simulation trials demand-base`.
 
 Each stage can also be run alone, for example `simulation load`. Finished runs are kept and repeated only if the roads, an assumption or the trips change. Loading the same results twice changes nothing. Everything below `data/` is ignored by Git and takes about 350 MB, and 800 MB more after all trials.
 

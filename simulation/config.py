@@ -82,6 +82,24 @@ class SimulationPaths:
         return self.root / "scenarios"
 
     @property
+    def days(self) -> Path:
+        """Further normal days and days with incidents."""
+        return self.root / "days"
+
+    @property
+    def normal_days(self) -> Path:
+        """One row per segment, interval and seed, with the seeds of the weekday."""
+        return self.days / "normal-days.parquet"
+
+    @property
+    def incident_days(self) -> Path:
+        return self.days / "incident-days.parquet"
+
+    @property
+    def days_summary(self) -> Path:
+        return self.days / "summary.json"
+
+    @property
     def summary(self) -> Path:
         return self.results / "summary.json"
 

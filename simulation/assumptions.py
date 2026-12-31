@@ -9,6 +9,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any
 
+from data_pipeline.levels import CONGESTED_RATIO
 from simulation.errors import SimulationError
 
 ASSUMPTIONS_FILE = Path(__file__).with_name("assumptions.toml")
@@ -121,6 +122,8 @@ def check(assumptions: Assumptions) -> None:
     for period, directions in assumptions["demand.local_directions"].items():
         if abs(sum(directions) - 1) > 1e-6:
             problems.append(f"The directions of local trips in the {period} do not add up to 1")
+    if assumptions["results.congestion_ratio"] != CONGESTED_RATIO:
+        problems.append("results.congestion_ratio differs from shared/congestion-levels.json")
     if len(set(assumptions.seeds)) != len(assumptions.seeds) or not assumptions.seeds:
         problems.append("runs.seeds needs different seeds")
     if problems:

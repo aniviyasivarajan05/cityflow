@@ -13,13 +13,16 @@ from zoneinfo import ZoneInfo
 
 import asyncpg
 
+from app.core.levels import CONGESTED_RATIO
 from app.schemas.forecasts import (
     Accuracy,
     AvailableTimes,
     DataSource,
     Factors,
     HorizonForecast,
+    HorizonLevels,
     HorizonSummary,
+    LevelAccuracy,
     ModelAccuracy,
     ModelError,
     ModelInformation,
@@ -90,6 +93,7 @@ FROM traffic.speed_forecasts
 WHERE run_id = $1 AND issued_at = $2 AND horizon_minutes = ANY($3) AND sensor_id = $4
 ORDER BY horizon_minutes
 """
+LEVELS_QUERY = "SELECT results FROM traffic.forecast_level_results WHERE run_id = $1"
 TIME_EXISTS_QUERY = """
 SELECT EXISTS (
     SELECT FROM traffic.speed_forecasts WHERE run_id = $1 AND issued_at = $2
@@ -155,7 +159,7 @@ async def read_model(pool: asyncpg.Pool) -> ModelInformation:
         training_period=get_dates("training_period"),
         test_period=get_dates("test_period"),
         interval_level=details["interval_level"],
-        congestion_ratio=details["congestion_ratio"],
+        congestion_ratio=CONGESTED_RATIO,
         factors=Factors.model_validate(details["factors"]),
         **{name: details[name] for name in names},
     )
@@ -198,7 +202,7 @@ async def read_observed(
     return readings
 
 
-def summarise(sensors: list[SensorForecast], congestion_ratio: float) -> SnapshotSummary:
+def summarise(sensors: list[SensorForecast]) -> SnapshotSummary:
     compared = [sensor for sensor in sensors if sensor.observed_kmh is not None]
     latest = [sensor.latest_kmh for sensor in sensors if sensor.latest_kmh is not None]
     errors = [abs(sensor.speed_kmh - sensor.observed_kmh) for sensor in compared]
@@ -206,12 +210,12 @@ def summarise(sensors: list[SensorForecast], congestion_ratio: float) -> Snapsho
         average_speed_kmh=round(sum(s.speed_kmh for s in sensors) / len(sensors), 4),
         average_latest_kmh=round(sum(latest) / len(latest), 4) if latest else None,
         congested_sensors=sum(
-            sensor.speed_kmh < congestion_ratio * sensor.free_flow_kmh
+            sensor.speed_kmh < CONGESTED_RATIO * sensor.free_flow_kmh
             for sensor in sensors
         ),
         compared_sensors=len(compared),
         observed_congested_sensors=sum(
-            sensor.observed_kmh < congestion_ratio * sensor.free_flow_kmh
+            sensor.observed_kmh < CONGESTED_RATIO * sensor.free_flow_kmh
             for sensor in compared
         ),
         mean_absolute_error_kmh=(
@@ -258,7 +262,7 @@ async def read_network(
         target_at=rows[0]["target_at"],
         horizon_minutes=horizon,
         time_zone=run.row["time_zone"],
-        summary=summarise(sensors, run.details["congestion_ratio"]),
+        summary=summarise(sensors),
         total=len(sensors),
         sensors=sensors[:limit],
     )
@@ -372,5 +376,25 @@ async def read_accuracy(pool: asyncpg.Pool) -> Accuracy:
                 highest_sensor_id=errors["worst_sensor"],
             )
             for minutes, errors in details["sensor_errors"].items()
+        ],
+    )
+
+
+async def read_levels(pool: asyncpg.Pool) -> LevelAccuracy:
+    async with open_forecasts(pool) as (connection, run):
+        try:
+            stored = await connection.fetchval(LEVELS_QUERY, run.id)
+        except asyncpg.UndefinedTableError:
+            stored = None
+    if stored is None:
+        raise ServiceUnavailableError("The results by congestion level have not been loaded")
+    results = json.loads(stored)
+    return LevelAccuracy(
+        model_version=run.row["model_version"],
+        data_version=run.row["data_version"],
+        levels=results["levels"],
+        horizons=[
+            HorizonLevels(horizon_minutes=int(minutes), **values)
+            for minutes, values in results["horizons"].items()
         ],
     )

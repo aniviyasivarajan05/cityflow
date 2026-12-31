@@ -9,17 +9,7 @@ from forecasting.errors import ForecastingError
 from forecasting.features import FEATURE_NAMES, FeatureMatrix
 from forecasting.models import MODELS, Model
 from forecasting.registry import Forecaster
-from forecasting.stages import STAGES, Workflow
-
-
-@pytest.fixture(scope="module")
-def workflow(panel, settings, tmp_path_factory) -> Workflow:
-    """A complete run on synthetic data."""
-    root = tmp_path_factory.mktemp("forecasting")
-    workflow = Workflow(settings, root, lambda: panel)
-    for stage in STAGES:
-        getattr(workflow, stage)()
-    return workflow
+from forecasting.stages import Workflow
 
 
 @pytest.fixture

@@ -1,0 +1,36 @@
+# Additional simulated days, used to find unusual traffic. They are not part of the weekday on
+# the City Traffic page.
+#
+# Nothing in this file is a measurement. The assumptions in assumptions.toml apply as well.
+# Run `python -m simulation days` after a change.
+
+[normal]
+# Further days without incidents. Together with the seeds of the weekday they show what is normal.
+seeds = [106, 107, 108, 109, 110]
+
+[incidents]
+# Every day with incidents has a seed that is not used for the normal days.
+seeds = [201, 202, 203, 204, 205]
+# Draws the place, start and length of every incident.
+draw_seed = 300
+# One incident of each day begins in each of these periods. They are far enough apart that the
+# traffic settles in between.
+periods = [["08:00", "09:30"], ["12:30", "14:00"], ["17:00", "18:30"]]
+start_step_minutes = 5
+lengths_minutes = [20, 40, 60]
+# Average vehicles in 15 minutes at that time of day on normal days. One incident of each day
+# happens in each group, so quiet roads are included.
+traffic = [[20, 50], [50, 110], [110, 1000]]
+shortest_road_m = 60
+kinds = ["blocked_lane", "blocked_direction", "slow_section"]
+# Speed on a slow section, for example because of water on the road
+slow_section_kmh = 5
+# Length of the vehicle that stands in the lane
+blocking_vehicle_m = 7
+
+[control]
+# Closing a road that almost nobody uses should change nothing.
+# More repetitions than for the scenarios of the Digital Twin, so that chance matters less
+seeds = [101, 102, 103, 104, 105]
+window = ["17:00", "18:00"]
+level = "standard"

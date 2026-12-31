@@ -12,6 +12,7 @@ from app.schemas.error import ErrorResponse
 from app.schemas.forecasts import (
     Accuracy,
     AvailableTimes,
+    LevelAccuracy,
     ModelInformation,
     NetworkSnapshot,
     SensorForecasts,
@@ -128,4 +129,12 @@ async def read_accuracy(settings: SettingsDep, database: DatabaseDep) -> Accurac
     """Errors of every model and baseline on the whole test period, by horizon."""
     return await get_cached(
         settings, "accuracy", Accuracy, lambda: forecasts.read_accuracy(database)
+    )
+
+
+@router.get("/levels")
+async def read_levels(settings: SettingsDep, database: DatabaseDep) -> LevelAccuracy:
+    """Observed against forecast congestion levels on the whole test period, by horizon."""
+    return await get_cached(
+        settings, "levels", LevelAccuracy, lambda: forecasts.read_levels(database)
     )

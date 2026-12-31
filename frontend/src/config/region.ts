@@ -4,3 +4,10 @@ export const analyticsRegion = {
   name: "San Francisco Bay Area",
   location: "California, United States",
 };
+
+/** The Incident Center has a separate source for each of two areas. */
+export const incidentsArea = {
+  path: "/incidents",
+  name: "Bay Area and Thrissur",
+  location: "Two separate sources",
+};

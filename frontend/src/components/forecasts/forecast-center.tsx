@@ -7,6 +7,7 @@ import { ScaleLegend } from "@/components/analytics/scale-legend";
 import { SensorMap } from "@/components/analytics/sensor-map";
 import { TrafficSource } from "@/components/analytics/traffic-source";
 import { AccuracyPanel } from "@/components/forecasts/accuracy-panels";
+import { LevelsPanel } from "@/components/forecasts/levels-panel";
 import { FactorsPanel } from "@/components/forecasts/factors-panel";
 import { ReplayControls } from "@/components/forecasts/replay-controls";
 import { SensorForecastPanel } from "@/components/forecasts/sensor-forecast-panel";
@@ -14,10 +15,11 @@ import { SlowdownTable } from "@/components/forecasts/slowdown-table";
 import { Measurement } from "@/components/measurement";
 import { Panel } from "@/components/panel";
 import { Loading, Skeleton, Unavailable } from "@/components/request-state";
-import { SPEED_RATIO_STEPS } from "@/lib/analytics";
 import { ApiError } from "@/lib/api";
+import { RATIO_STEPS } from "@/lib/congestion";
 import {
   getAccuracy,
+  getLevelAccuracy,
   getModel,
   getNetwork,
   getTimes,
@@ -233,7 +235,7 @@ function Replay({ available, model }: ReplayProps) {
             </QueryContent>
           </div>
           <div className="border-t border-line px-4 py-2">
-            <ScaleLegend title="Share of free-flow speed" steps={SPEED_RATIO_STEPS} />
+            <ScaleLegend title="Share of free-flow speed" steps={RATIO_STEPS} />
           </div>
         </Panel>
         {selected ? (
@@ -328,6 +330,7 @@ export function ForecastCenter() {
   const times = useQuery("times", getTimes);
   const model = useQuery("model", getModel);
   const accuracy = useQuery("accuracy", getAccuracy);
+  const levels = useQuery("levels", getLevelAccuracy);
   const ready = times.status === "success" && times.data.issued_at.length > 0;
 
   return (
@@ -354,6 +357,7 @@ export function ForecastCenter() {
           }
         />
       )}
+      {ready && <LevelsPanel result={levels} />}
       {ready && model.status === "success" && <ModelNote model={model.data} />}
     </div>
   );

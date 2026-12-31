@@ -5,8 +5,8 @@ from typing import Any
 import numpy as np
 
 from data_pipeline.dataset import KMH_PER_MPH
+from data_pipeline.levels import CONGESTED_RATIO
 
-CONGESTED_RATIO = 0.7
 PEAK_HOURS = ((7, 10), (15, 19))
 RESAMPLES = 10_000
 CONFIDENCE = 0.95

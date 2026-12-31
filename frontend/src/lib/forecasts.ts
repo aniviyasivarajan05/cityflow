@@ -1,5 +1,6 @@
 import type { Dataset } from "@/lib/analytics";
 import { get } from "@/lib/api";
+import type { LevelKey } from "@/lib/congestion";
 
 export interface Factor {
   feature: string;
@@ -116,12 +117,35 @@ export interface Accuracy {
   }[];
 }
 
+export interface LevelScores {
+  recall: Record<LevelKey, number | null>;
+  average_recall: number;
+  accuracy: number;
+  /** Congested and severe together. */
+  congestion_recall: number | null;
+  congestion_precision: number | null;
+  /** Forecasts by observed level (row) and forecast level (column). */
+  matrix: number[][];
+}
+
+export interface LevelAccuracy {
+  levels: { key: LevelKey; label: string; from_ratio: number }[];
+  horizons: {
+    horizon_minutes: number;
+    model: LevelScores;
+    baseline: LevelScores & { label: string };
+    average_recall_difference: [number, number];
+  }[];
+}
+
 const BASE = "/api/v1/forecasts";
 
 // These take a query like the other loaders, although they have no parameters.
 export const getModel = () => get<ModelInformation>(`${BASE}/model`, "model_type");
 export const getTimes = () => get<AvailableTimes>(`${BASE}/times`, "issued_at");
 export const getAccuracy = () => get<Accuracy>(`${BASE}/accuracy`, "all");
+export const getLevelAccuracy = () =>
+  get<LevelAccuracy>(`${BASE}/levels`, "horizons");
 export const getNetwork = (query: string) =>
   get<NetworkSnapshot>(`${BASE}/network?${query}`, "sensors");
 export const getSensorForecasts = (sensorId: string, query: string) =>

@@ -3,6 +3,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.levels import LevelKey
+
 Minutes = Annotated[int, Field(description="Minutes between issue and target time")]
 Observed = Annotated[
     float | None,
@@ -194,3 +196,49 @@ class Accuracy(Response):
     congested: SegmentAccuracy
     weekday_peak: SegmentAccuracy
     sensor_errors: list[SensorErrors]
+
+
+class CongestionLevel(BaseModel):
+    key: LevelKey
+    label: str
+    from_ratio: float = Field(description="Start of the level as a share of free flow")
+
+
+class LevelScores(BaseModel):
+    recall: dict[LevelKey, float | None] = Field(
+        description="Share of the observed readings of a level that were forecast with it"
+    )
+    precision: dict[LevelKey, float | None] = Field(
+        description="Share of the forecasts of a level that were right"
+    )
+    average_recall: Share = Field(description="All levels count the same")
+    accuracy: Share = Field(description="High for every method, as most traffic is free")
+    congestion_recall: float | None = Field(description="Congested and severe together")
+    congestion_precision: float | None
+    matrix: list[list[int]] = Field(
+        description="Forecasts by observed level (row) and forecast level (column)"
+    )
+
+
+class BaselineScores(LevelScores):
+    name: str
+    label: str
+
+
+class HorizonLevels(BaseModel):
+    horizon_minutes: Minutes
+    windows: int
+    model: LevelScores
+    baseline: BaselineScores = Field(description="Best simple method on validation data")
+    average_recall_difference: tuple[float, float] = Field(
+        description="95% confidence interval of model minus baseline"
+    )
+
+
+class LevelAccuracy(Response):
+    """How well the stored forecasts of the test period predict the congestion levels."""
+
+    model_version: str
+    data_version: str
+    levels: list[CongestionLevel] = Field(description="Slowest first")
+    horizons: list[HorizonLevels]

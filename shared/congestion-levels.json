@@ -1,0 +1,33 @@
+{
+  "description": "Levels of traffic by the ratio of speed to free-flow speed. Every part of CityFlow reads them from this file. A level starts at from_ratio and ends below the next one.",
+  "levels": [
+    {
+      "key": "severe",
+      "label": "Severe",
+      "from_ratio": 0,
+      "basis": "assumed",
+      "reason": "Below half of the free-flow speed, so a road takes more than twice as long. The readings show no natural limit here"
+    },
+    {
+      "key": "congested",
+      "label": "Congested",
+      "from_ratio": 0.5,
+      "basis": "assumed",
+      "reason": "Starts at half of the free-flow speed and ends at the congestion limit"
+    },
+    {
+      "key": "slow",
+      "label": "Slow",
+      "from_ratio": 0.7,
+      "basis": "analysed",
+      "reason": "Starts at the congestion limit of 70%, which lies at the upper end of the gap between free and slow readings on weekday peaks"
+    },
+    {
+      "key": "free",
+      "label": "Free",
+      "from_ratio": 0.85,
+      "basis": "assumed",
+      "reason": "Readings become much more frequent from about 85% of the free-flow speed, where the large group of free traffic begins"
+    }
+  ]
+}

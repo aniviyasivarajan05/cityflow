@@ -6,6 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from data_pipeline.dataset import READINGS_PER_HOUR
 from data_pipeline.errors import PipelineError
+from data_pipeline.levels import CONGESTED_RATIO
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -35,7 +36,6 @@ class RuleSettings(BaseSettings):
     night_end_hour: int = Field(7, ge=0, le=23)
     input_readings: int = Field(12, ge=1)
     horizon_readings: int = Field(12, ge=1)
-    congestion_ratio: float = Field(0.7, gt=0, lt=1)
     free_flow_percentile: float = Field(85, ge=50, le=100)
     free_flow_min_nights: int = Field(12, ge=1)
 
@@ -67,7 +67,8 @@ class Rules:
     night_end_hour: int = 7
     input_readings: int = 12
     horizon_readings: int = 12
-    congestion_ratio: float = 0.7
+    # Shared with every other part of CityFlow, so it is not a setting of its own.
+    congestion_ratio: float = CONGESTED_RATIO
     free_flow_percentile: float = 85
     free_flow_min_nights: int = 12
 

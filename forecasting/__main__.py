@@ -4,7 +4,7 @@ import sys
 
 from data_pipeline.config import Paths
 from data_pipeline.errors import PipelineError
-from forecasting import replay
+from forecasting import levels, replay
 from forecasting.config import ForecastPaths
 from forecasting.datasets import load_panel
 from forecasting.errors import ForecastingError
@@ -20,13 +20,14 @@ HELP = {
     "explain": "calculate SHAP values of the selected model",
     "package": "save the selected model and check the saved copy",
     "report": "write the evaluation report",
+    "levels": "score the stored test forecasts by congestion level, not part of run",
     "replay": "store forecasts of the test period in PostgreSQL, not part of run",
 }
 
 
 def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m forecasting")
-    parser.add_argument("command", choices=[*STAGES, "run", "replay"], metavar="command")
+    parser.add_argument("command", choices=[*STAGES, "run", "levels", "replay"], metavar="command")
     parser.add_argument(
         "--allow-retest",
         action="store_true",
@@ -54,6 +55,9 @@ def main(arguments: list[str] | None = None) -> int:
             replay.run(load_panel(Paths()), ForecastPaths(), options.estimate)
             return 0
         workflow = Workflow()
+        if options.command == "levels":
+            levels.run(workflow)
+            return 0
         for name in STAGES if options.command == "run" else [options.command]:
             logger = logging.getLogger("forecasting")
             logger.info("Stage: %s", name)

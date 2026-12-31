@@ -49,6 +49,22 @@ Congested periods, with speeds below 70% of free flow, are 6.9% of the windows:
 | Improvement over the best baseline | 12.4% | 18.2% | 16.4% | 7.9% |
 | Speeds inside the 80% interval | 76.3% | 73.8% | 71.2% | 69.6% |
 
+### Congestion levels
+
+Share of the observed readings of each [level](alerts.md#congestion-levels) that the model forecasts with it, on the same test period. The baseline is the best simple method on validation data:
+
+| | 15 min | 30 min | 60 min | 120 min |
+| --- | --- | --- | --- | --- |
+| Severe, below 50% of free flow | 83.6% | 73.5% | 66.3% | 62.9% |
+| Congested, 50 to 70% | 60.7% | 53.3% | 48.3% | 45.7% |
+| Slow, 70 to 85% | 60.8% | 54.9% | 50.1% | 45.5% |
+| Free, 85% or more | 98.7% | 98.2% | 98.0% | 97.9% |
+| Average of the levels | 75.9% | 70.0% | 65.7% | 63.0% |
+| Average of the baseline | 73.9% | 66.1% | 61.5% | 61.5% |
+| 95% interval of the difference (points) | 1.4 to 2.4 | 2.9 to 4.8 | 2.0 to 7.2 | −0.8 to 4.3 |
+
+The limits of 50% and 85% are assumptions. See [forecasting.md](forecasting.md#congestion-levels) for the confusion matrices.
+
 ## Explanation
 
 SHAP values show that the forecast relies most on how the average speed for the time of the week changes until the target time. Next come the deviation of the current speed from that average, the speed yesterday at the target time and the current speed. The order is similar in congested periods, where effects are roughly three to four times as large. SHAP values describe the model, not the causes of congestion.
@@ -57,6 +73,8 @@ SHAP values show that the forecast relies most on how the average speed for the 
 
 - Errors in congestion are 3.7 to 4.7 times the overall error, and intervals are too narrow there. The model mostly expects the usual pattern, so unusual congestion is noticed late.
 - Forecasts between 80 and 90 km/h are on average 1.3 to 3.1 km/h too high, and forecasts below 40 km/h are 1.1 to 2.4 km/h too low.
+- The levels congested and slow are forecast correctly only about half of the time from 30 minutes on. At 120 minutes the model is not clearly better than the same time last week, and from 60 minutes on it finds fewer severe readings than that baseline.
+- The model is not used to find unusual traffic. The [alerts](alerts.md) compare readings with the normal speed of the training period.
 - Accuracy differs between sensors. At 60 minutes the error ranges from 1.8 km/h at the 10th percentile to 10.1 km/h at the worst sensor. At 15 and 30 minutes, one and two sensors are no better than the baseline.
 - The data is from 2017 and covers six months. Later changes in traffic are unknown to the model.
 - Weather, incidents, roadworks and events are not inputs.

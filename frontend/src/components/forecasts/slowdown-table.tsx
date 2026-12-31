@@ -1,4 +1,5 @@
 import { getRoadName } from "@/lib/analytics";
+import { getLevelName } from "@/lib/congestion";
 import type { SensorForecast } from "@/lib/forecasts";
 import { formatDecimal } from "@/lib/format";
 
@@ -82,6 +83,9 @@ export function SlowdownTable({
               </td>
               <td className="px-1 sm:px-2 text-right">
                 {formatDecimal(sensor.speed_ratio * 100)}%
+                <span className="block text-xs text-ink-muted">
+                  {getLevelName(sensor.speed_ratio)}
+                </span>
               </td>
               <td className="pr-4 pl-1 text-right sm:pl-2">{showSpeed(sensor.observed_kmh)}</td>
             </tr>

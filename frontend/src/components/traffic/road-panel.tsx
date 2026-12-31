@@ -3,6 +3,7 @@ import { QueryContent } from "@/components/analytics/query-content";
 import { Panel } from "@/components/panel";
 import { RoadDayPlot } from "@/components/traffic/road-day-plot";
 import { SimulatedLabel } from "@/components/traffic/simulated-label";
+import { getLevelName } from "@/lib/congestion";
 import { formatNumber, formatPercent } from "@/lib/format";
 import { getClassLabel } from "@/lib/network";
 import {
@@ -46,7 +47,10 @@ function Day({ day, time }: { day: SegmentDay; time: string }) {
               {enough ? `${formatSpread(interval.speed_kmh)} km/h` : "Too few vehicles"}
             </Row>
             {enough && interval.speed_ratio !== null && (
-              <Row label="Share of free flow">{formatPercent(interval.speed_ratio)}</Row>
+              <>
+                <Row label="Share of free flow">{formatPercent(interval.speed_ratio)}</Row>
+                <Row label="Congestion level">{getLevelName(interval.speed_ratio)}</Row>
+              </>
             )}
             <Row label="Vehicles in 15 minutes">{formatSpread(interval.vehicles)}</Row>
             <Row label="Standing at the same time">

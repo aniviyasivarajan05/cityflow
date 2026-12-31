@@ -1,4 +1,3 @@
-import type { ScaleStep } from "@/lib/analytics";
 import { get } from "@/lib/api";
 import { formatDecimal } from "@/lib/format";
 
@@ -126,15 +125,6 @@ export const getState = (time: string) =>
   get<NetworkState>(`${BASE}/network?${new URLSearchParams({ time })}`, "segments");
 export const getDay = (id: string) =>
   get<SegmentDay>(`${BASE}/segments/${id}`, "intervals");
-
-/** Slowest first. Slower roads are also drawn wider, so colour is not the only sign. */
-export const RATIO_STEPS: (ScaleStep & { width: number })[] = [
-  { from: 0, label: "Below 50%", color: "var(--color-scale-5)", width: 7 },
-  { from: 0.5, label: "50 to 70%", color: "var(--color-scale-4)", width: 5.5 },
-  { from: 0.7, label: "70 to 85%", color: "var(--color-scale-3)", width: 4 },
-  { from: 0.85, label: "85 to 95%", color: "var(--color-scale-2)", width: 3 },
-  { from: 0.95, label: "95% or more", color: "var(--color-scale-1)", width: 2.5 },
-];
 
 export const getRoadLabel = ({ name }: { name: string | null }) => name ?? "Unnamed road";
 
