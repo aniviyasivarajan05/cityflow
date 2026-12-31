@@ -12,6 +12,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.database.postgres import create_pool
+from app.services.route_planner import RoutePlanner
 
 
 @asynccontextmanager
@@ -24,6 +25,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     ):
         app.state.http_client = client
         app.state.database = pool
+        app.state.route_planner = RoutePlanner(settings, pool)
         yield
 
 

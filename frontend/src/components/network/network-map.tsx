@@ -1,7 +1,6 @@
 "use client";
 
 import type {
-  ErrorEvent,
   ExpressionSpecification,
   FilterSpecification,
   GeoJSONSource,
@@ -11,6 +10,7 @@ import type {
 import { useEffect, useMemo, useState } from "react";
 import { ChartTooltip } from "@/components/analytics/chart-tooltip";
 import { BaseMap, type MapView } from "@/components/base-map";
+import { FailedTilesNote, useFailedTiles } from "@/components/failed-tiles";
 import { MapTooltip } from "@/components/map-tooltip";
 import { getFirstLabelLayer, resolveColor } from "@/lib/map";
 import {
@@ -223,14 +223,6 @@ interface NetworkLayersProps {
   onSelectJunction: (id: number) => void;
 }
 
-type TileNumber = { x: number; y: number; z: number };
-
-/** Properties that MapLibre adds to the errors of a source. */
-type TileError = ErrorEvent & {
-  sourceId?: string;
-  tile?: { tileID: { canonical: TileNumber } };
-};
-
 interface Hover {
   x: number;
   y: number;
@@ -251,27 +243,16 @@ function NetworkLayers({
   onSelectJunction,
 }: NetworkLayersProps) {
   const [hover, setHover] = useState<Hover | null>(null);
-  const [failedTiles, setFailedTiles] = useState<TileNumber[]>([]);
-  const incomplete = failedTiles.length > 0;
+  const { incomplete, retry } = useFailedTiles(map, ROADS);
   const [zoom, setZoom] = useState(() => map.getZoom());
 
   // Runs before the effects below, which change these layers.
   useEffect(() => {
     if (!map.getSource(ROADS)) addLayers(map, version);
-    const handleError = (event: TileError) => {
-      const number = event.tile?.tileID.canonical;
-      if (event.sourceId === ROADS && number) {
-        setFailedTiles((failed) => [...failed, number]);
-      }
-    };
     const handleZoom = () => setZoom(map.getZoom());
-    map.on("error", handleError);
     map.on("zoomend", handleZoom);
     handleZoom();
-    return () => {
-      map.off("error", handleError);
-      map.off("zoomend", handleZoom);
-    };
+    return () => void map.off("zoomend", handleZoom);
   }, [map, version]);
 
   useEffect(() => {
@@ -408,25 +389,7 @@ function NetworkLayers({
           Zoom in to see local and service roads.
         </p>
       )}
-      {incomplete && (
-        <div
-          role="alert"
-          className="absolute bottom-8 left-4 z-10 rounded-md border border-line bg-white px-3 py-2 text-xs"
-        >
-          Some roads could not be loaded.{" "}
-          <button
-            type="button"
-            onClick={() => {
-              setFailedTiles([]);
-              // MapLibre requests failed tiles again only if they are named.
-              map.refreshTiles(ROADS, failedTiles);
-            }}
-            className="cursor-pointer font-medium underline underline-offset-2"
-          >
-            Try again
-          </button>
-        </div>
-      )}
+      {incomplete && <FailedTilesNote onRetry={retry} />}
       {hover && (
         <MapTooltip map={map} x={hover.x} y={hover.y}>
           <ChartTooltip title={hover.title} rows={[{ label: "", value: hover.detail }]} />

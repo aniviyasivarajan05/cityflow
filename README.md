@@ -2,7 +2,7 @@
 
 CityFlow is an intelligent urban mobility platform for traffic forecasting, congestion analysis, routing and simulation. The pilot city is Thrissur, Kerala, India, and the city is set through configuration.
 
-The current release provides an Overview page with an interactive city map, current weather and air quality, 24-hour forecast charts and system status, a Traffic Analytics page with historical freeway speeds from the San Francisco Bay Area, a Forecast Center that replays speed forecasts for past times in the same region, and a Road Network page with the drivable roads of the pilot city. It is backed by an API with PostGIS and Redis. The mobility modules are listed under [Roadmap](#roadmap).
+The current release provides an Overview page with an interactive city map, current weather and air quality, 24-hour forecast charts and system status, a Traffic Analytics page with historical freeway speeds from the San Francisco Bay Area, a Forecast Center that replays speed forecasts for past times in the same region, a Road Network page with the drivable roads of the pilot city, and a Route Planner that compares routes by car on these roads. It is backed by an API with PostGIS and Redis. The mobility modules are listed under [Roadmap](#roadmap).
 
 ## Architecture
 
@@ -24,7 +24,7 @@ The frontend and backend run directly on the host. Docker Compose runs PostgreSQ
 | Area | Technology |
 | --- | --- |
 | Frontend | Next.js (App Router), React, TypeScript, Tailwind CSS, MapLibre GL JS, Recharts, Lucide icons |
-| Backend | Python 3.12, FastAPI, Pydantic, HTTPX2 |
+| Backend | Python 3.12, FastAPI, Pydantic, HTTPX2, Shapely |
 | Data pipeline | Python 3.12, pandas, PyArrow, Shapely, igraph, SQLAlchemy, Alembic |
 | Forecasting | Python 3.12, scikit-learn, LightGBM, XGBoost, Optuna, MLflow |
 | Data services | PostgreSQL 17 with PostGIS 3.5, Redis 8 |
@@ -91,7 +91,7 @@ Stop PostgreSQL and Redis with `docker compose down`. The database volume is kep
 
 All settings live in `.env` at the project root and are described in [.env.example](.env.example). To use another city, change the `CITY_*` variables, including `CITY_TIMEZONE`, and restart the backend.
 
-The Open-Meteo addresses, request timeout and cache duration are set by the `OPEN_METEO_*` and `LIVE_DATA_CACHE_SECONDS` variables. The defaults need no API key. The web application refreshes its data at the same interval as the cache duration. `ANALYTICS_CACHE_SECONDS` and `ANALYTICS_TIMEOUT_SECONDS` apply to traffic analytics, forecasts and the road network. `NETWORK_RADIUS_KM` sets the size of the road network.
+The Open-Meteo addresses, request timeout and cache duration are set by the `OPEN_METEO_*` and `LIVE_DATA_CACHE_SECONDS` variables. The defaults need no API key. The web application refreshes its data at the same interval as the cache duration. `ANALYTICS_CACHE_SECONDS` and `ANALYTICS_TIMEOUT_SECONDS` apply to traffic analytics, forecasts and the road network. `NETWORK_RADIUS_KM` sets the size of the road network. `ROUTING_SNAP_LIMIT_M` and `ROUTING_TIMEOUT_SECONDS` limit route requests.
 
 ## Traffic data
 
@@ -114,6 +114,12 @@ The roads of the city come from OpenStreetMap. With the environment of the data 
 ```
 
 The Road Network page at http://localhost:3000/network shows the result. Most speeds and lane counts are not mapped in OpenStreetMap. They are filled with assumptions and marked as such. See [docs/road-network.md](docs/road-network.md) for the method, assumptions, checks and limitations. Run the command again after changing the city or the radius.
+
+## Route planning
+
+The Route Planner at http://localhost:3000/routes needs the road network. It finds the fastest, the shortest or the route with the lowest estimated CO₂, offers up to two alternatives, and shows what closing a road changes. Times are estimates without live traffic. See [docs/routing.md](docs/routing.md) for the method, assumptions, checks and limitations.
+
+After an update from a version without the Route Planner, install the backend packages and run `data_pipeline network` once more. It adds gates, signals and turn restrictions from the saved extract without a new download.
 
 ## Speed forecasting
 
@@ -162,12 +168,14 @@ See [docs/forecasting.md](docs/forecasting.md) for the method and results and [d
 | `GET /api/v1/network/segments/{segment_id}` | One road segment, with each value marked as mapped or assumed; 404 if unknown |
 | `GET /api/v1/network/junctions` | Junctions on the largest share of fastest routes; `limit` |
 | `GET /api/v1/network/tiles/{z}/{x}/{y}.mvt` | Roads as vector tiles for the map |
+| `GET /api/v1/routes` | Up to three routes between two places with time, distance, CO₂ and directions; `objective`, `alternatives`, `closed`, `algorithm` |
+| `GET /api/v1/routes/info` | Size of the road graph, gates, vehicle and allowances behind the estimates |
 
 The analytics endpoints accept `start_date`, `end_date` and `day_type` (`all`, `weekday` or `weekend`), and return 503 if the database is unavailable.
 
 The forecast endpoints return 404 for an unknown time or sensor and 503 with the message "Forecasts have not been loaded" until `forecasting replay` has run. `issued_at` needs a time zone, `horizon` is 15, 30, 60 or 120 minutes, and `limit` is at most 500.
 
-The road network endpoints return 503 with the message "The road network has not been loaded" until `data_pipeline network` has run for the configured city.
+The road network endpoints return 503 with the message "The road network has not been loaded" until `data_pipeline network` has run for the configured city. The same applies to the route endpoints, which return 404 if there is no legal route and 422 if a place is too far from a road or outside the area.
 
 ## Testing
 
@@ -182,7 +190,7 @@ npm.cmd --prefix frontend run build
 docker compose config --quiet
 ```
 
-The tests do not need a running backend or an internet connection. The database tests of the pipeline, the forecast replay and the traffic and road network endpoints create temporary databases and are skipped when PostgreSQL is not running. All other tests run without Docker.
+The tests do not need a running backend or an internet connection. The database tests of the pipeline, the forecast replay and the traffic, road network and route endpoints create temporary databases and are skipped when PostgreSQL is not running. All other tests run without Docker.
 
 ## Data and map attribution
 
@@ -193,14 +201,15 @@ The tests do not need a running backend or an internet connection. The database 
 | [OpenFreeMap](https://openfreemap.org) | Map style and tile hosting | Attribution required |
 | [OpenMapTiles](https://www.openmaptiles.org/) | Map schema and style | Attribution required |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | Map data and road network | [ODbL](https://opendatacommons.org/licenses/odbl/) |
+| [TAG Data Book](https://www.gov.uk/government/publications/tag-data-book) | Fuel and CO₂ of a petrol car, UK Department for Transport | [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
 | [PEMS-BAY](https://doi.org/10.5281/zenodo.5146275) | Historical freeway speeds, San Francisco Bay Area | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
-Map, weather and air quality attribution appears on the map and at the foot of each page, and must stay visible. OpenStreetMap is also credited at the foot of the Road Network page. Traffic data is credited at the foot of the Traffic Analytics and Forecast Center pages. Weather and air quality values are model estimates for the city coordinates, not readings from local sensors.
+Map, weather and air quality attribution appears on the map and at the foot of each page, and must stay visible. OpenStreetMap is also credited at the foot of the Road Network and Route Planner pages, and the source of the CO₂ estimate at the foot of the Route Planner. Traffic data is credited at the foot of the Traffic Analytics and Forecast Center pages. Weather and air quality values are model estimates for the city coordinates, not readings from local sensors.
 
 ## Roadmap
 
 - Live traffic data for the pilot city
 - Traffic forecasts for the pilot city
 - Congestion analysis for the pilot city
-- Routing on the road network
+- Routing with live traffic
 - Simulation

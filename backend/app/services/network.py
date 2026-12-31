@@ -70,10 +70,13 @@ WHERE network_id = $1 AND name IS NOT NULL AND strpos(search_text, $2) > 0
 GROUP BY name
 """
 SEARCH_QUERY = f"""
-SELECT *, ST_XMin(extent) AS west, ST_YMin(extent) AS south,
-    ST_XMax(extent) AS east, ST_YMax(extent) AS north
+SELECT r.*, ST_XMin(extent) AS west, ST_YMin(extent) AS south,
+    ST_XMax(extent) AS east, ST_YMax(extent) AS north,
+    ST_X(middle) AS longitude, ST_Y(middle) AS latitude
 FROM ({ROADS_QUERY}) r
-ORDER BY position > 1, length_km DESC, name
+JOIN network.segments s ON s.network_id = $1 AND s.id = r.longest_segment_id,
+    ST_LineInterpolatePoint(s.path, 0.5) AS middle
+ORDER BY position > 1, r.length_km DESC, r.name
 LIMIT $3
 """
 TILE_QUERY = """
@@ -225,7 +228,11 @@ async def search_roads(
     return RoadSearch(
         query=query,
         roads=[
-            Road(bounds=get_bounds(row), **{name: row[name] for name in copied})
+            Road(
+                bounds=get_bounds(row),
+                middle=Coordinates(latitude=row["latitude"], longitude=row["longitude"]),
+                **{name: row[name] for name in copied},
+            )
             for row in rows
         ],
     )

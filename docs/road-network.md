@@ -1,6 +1,6 @@
 # Road network
 
-CityFlow holds the drivable roads of the configured city as a directed graph of junctions and road segments. The network is the base for later routing and simulation. It contains no routes, traffic volumes or measured speeds.
+CityFlow holds the drivable roads of the configured city as a directed graph of junctions and road segments. The network is the base for [routing](routing.md) and later simulation. It contains no routes, traffic volumes or measured speeds.
 
 The figures on this page describe Thrissur with a radius of 8 km and OpenStreetMap data from 31 December 2026.
 
@@ -31,7 +31,7 @@ This performs all steps in about one minute. It is independent of `data_pipeline
 | Step | Result |
 | --- | --- |
 | `download` | `roads.json` and `extract.json` in `data/raw/openstreetmap/` |
-| `build` | `junctions.parquet`, `segments.parquet` and `results.json` in `data/processed/road-network/` |
+| `build` | `junctions.parquet`, `segments.parquet`, `road-points.parquet`, `turn-restrictions.parquet` and `results.json` in `data/processed/road-network/` |
 | `load` | Tables in the `network` schema of PostgreSQL, after applying the Alembic migrations |
 | `report` | `network-report.md` in `data/processed/road-network/` |
 
@@ -53,7 +53,7 @@ The request names the application but no contact details. A failure is repeated 
 | --- | --- | --- |
 | `CITY_NAME`, `CITY_LATITUDE`, `CITY_LONGITUDE` | Thrissur | City and centre of the area |
 | `NETWORK_RADIUS_KM` | 8 | Radius in kilometres, from 0.5 to 25 |
-| `NETWORK_DRIVE_ON_LEFT` | true | Driving side, used to check the direction of roundabouts |
+| `NETWORK_DRIVE_ON_LEFT` | true | Driving side, used to check the direction of roundabouts and for turns in routing |
 | `OVERPASS_URL` | overpass-api.de | Address of the Overpass API |
 | `OVERPASS_TIMEOUT_SECONDS` | 120 | Time limit of the request, from 10 to 600 |
 
@@ -79,6 +79,8 @@ The request names the application but no contact details. A failure is repeated 
 **Length.** Lengths follow the shape of the road on the WGS 84 ellipsoid. A load is rejected if the total differs from that of PostGIS by more than 0.01%.
 
 **Routing network.** The largest strongly connected part is marked as routable. From every point in it, every other point can be reached. Other roads stay in the database with `routable = false`.
+
+**Driving rules.** Gates, traffic signals and turn restrictions are stored next to the graph and do not change it. A gate is open, closed or unclear according to its access tags. [Routing](routing.md#driving-rules) applies these rules.
 
 ## Mapped and assumed values
 
@@ -122,10 +124,10 @@ Mappers rarely record the usual case, so a low share for direction and bridge do
 | Geometry | All 28,721 shapes are valid. 28 segments are shorter than 1 m, the longest has 3.7 km |
 | Duplicates | None |
 | Roundabouts | 22, all clockwise, as expected where traffic drives on the left |
-| One-way ends | One-way roads end without a way on at 2 points inside the area (OpenStreetMap points 7513313147 and 8842134981) |
+| One-way ends | One-way roads end without a way on at 2 points inside the area (OpenStreetMap points 7513313147 and 8842134981). See [routing](routing.md#driving-rules) |
 | Crossings | 20 at different levels are kept apart. No roads cross at the same level without a junction |
 | Tags | 3 roads have a lane count that cannot be true |
-| Barriers | 124 gates and barriers and 3 turn restrictions are mapped but not part of the graph |
+| Driving rules | On stored roads, 6 gates are closed, 5 are open and 19 have no clear access. 94 more are on roads that are not stored. All 3 turn restrictions can be applied |
 
 ### Known places
 
@@ -197,6 +199,13 @@ Migration `0005` creates the schema `network`:
 | `network.junctions` | Points with kind, number of ends, name, meeting roads and importance |
 | `network.segments` | Lines with class, name, direction, lanes, speed, bridge, level and length |
 
+Migration `0006` adds the driving rules:
+
+| Table | Content |
+| --- | --- |
+| `network.road_points` | Gates with their access and traffic signals, each at a junction or within a segment |
+| `network.turn_restrictions` | Forbidden and only permitted turns, with the reason if one cannot be applied |
+
 Shapes use WGS 84 and have spatial indexes. The numbers of junctions and segments follow from those in OpenStreetMap, so they stay the same as long as the roads are not redrawn. A load runs in one transaction: it changes only rows that differ, removes those that are gone, and leaves the previous network in place if it fails. Loading the same files again changes nothing.
 
 ## API
@@ -209,6 +218,6 @@ See the [architecture](architecture.md#backend) for the behaviour of the endpoin
 - 94% of the length has an assumed speed. Travel times and the importance of junctions depend on these assumptions.
 - Junctions are points in the data. A crossing of two dual carriageways has four of them, and a roundabout one for each road that joins it. The count is higher than the number of junctions a driver would name.
 - Each carriageway of a dual carriageway counts towards the length.
-- Turn restrictions, gates, signals, vehicle limits and temporary closures are not considered.
+- The routing network, free-flow times and the importance of junctions do not consider turn restrictions, gates and signals. Only [routing](routing.md) does. Vehicle limits and temporary closures are not stored.
 - Routes from and to places outside the area are missing, so junctions near the edge appear less important than they are.
 - One-way carriageways that end at the edge are not part of the routing network. A larger radius includes them.

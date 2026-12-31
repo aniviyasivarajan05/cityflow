@@ -70,8 +70,11 @@ def answer(roads: RoadMap, **extra: str) -> httpx2.Response:
 
 def create_roads() -> RoadMap:
     roads = create_cross()
-    roads.road(10, [2, 1, 3], highway="primary", name="M.G. Road")
-    roads.road(11, [4, 1, 5])
+    roads.road(10, [2, 1, 7, 3], highway="primary", name="M.G. Road")
+    roads.point(6, 0, 50, barrier="gate", access="private")
+    roads.point(7, 50, 0, highway="traffic_signals")
+    roads.road(11, [4, 1, 6, 5])
+    roads.restrict(20, "no_right_turn", 10, 1, 11)
     return roads
 
 
@@ -155,6 +158,8 @@ def read_state(engine: Engine) -> list[list[tuple]]:
     queries = (
         "SELECT * FROM network.junctions ORDER BY id",
         "SELECT * FROM network.segments ORDER BY id",
+        "SELECT * FROM network.road_points ORDER BY id",
+        "SELECT * FROM network.turn_restrictions ORDER BY id",
         "SELECT id, city, radius_km, data_date, sha256, results FROM network.networks",
     )
     with engine.connect() as connection:
@@ -169,7 +174,13 @@ def test_repeated_load_changes_nothing(
     state = read_state(engine)
     second = load_network(paths, engine)
 
-    assert first == {"junctions": 5, "segments": 4, "changed_rows": 9}
+    assert first == {
+        "junctions": 5,
+        "segments": 4,
+        "road_points": 2,
+        "turn_restrictions": 1,
+        "changed_rows": 12,
+    }
     assert second == first | {"changed_rows": 0}
     assert read_state(engine) == state
 
@@ -185,6 +196,7 @@ def test_load_follows_changes_of_the_roads(
     build(roads, settings, paths)
     result = load_network(paths, engine)
 
+    assert (result["road_points"], result["turn_restrictions"]) == (0, 0)
     # The crossing road is gone, so one undivided road is left.
     assert (result["junctions"], result["segments"]) == (2, 1)
     with engine.connect() as connection:

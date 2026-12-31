@@ -163,6 +163,7 @@ class Road(BaseModel):
     segments: int
     length_km: float
     longest_segment_id: int
+    middle: Coordinates = Field(description="Middle of the longest segment")
     bounds: Bounds
 
 

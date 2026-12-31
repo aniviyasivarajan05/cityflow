@@ -78,6 +78,7 @@ export const roads: Road[] = [
     road_group: "primary",
     length_km: 3.4,
     longest_segment_id: 1000,
+    middle: { latitude: 10.53, longitude: 76.21 },
     bounds: { west: 76.2, south: 10.5, east: 76.3, north: 10.6 },
   },
 ];

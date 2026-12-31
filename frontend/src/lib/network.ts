@@ -97,6 +97,8 @@ export interface Road {
   road_group: RoadGroup;
   length_km: number;
   longest_segment_id: number;
+  /** Middle of the longest segment. */
+  middle: { latitude: number; longitude: number };
   bounds: Bounds;
 }
 

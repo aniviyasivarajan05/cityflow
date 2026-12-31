@@ -8,6 +8,7 @@ from data_pipeline.network.analysis import (
     summarise_network,
 )
 from data_pipeline.network.graph import mark_routable
+from data_pipeline.network.rules import find_rules
 from data_pipeline.network.validation import validate_network
 from road_map import RoadMap, create_cross
 
@@ -135,7 +136,9 @@ def test_summary_counts_lengths_sources_and_exclusions() -> None:
 
 
 def check(roads: RoadMap) -> dict[str, dict]:
-    findings = validate_network(roads.build(), roads.elements, drive_on_left=True)
+    network = roads.build()
+    rules = find_rules(network, roads.elements)
+    findings = validate_network(network, rules, drive_on_left=True)
     return {
         finding.check: {"level": finding.level, **finding.details} for finding in findings
     }

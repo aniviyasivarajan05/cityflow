@@ -32,6 +32,11 @@
   --color-road-local: #6f7b8c;
   --color-road-service: #9aa4b2;
 
+  /* Routes also differ by their line pattern and number. */
+  --color-route-1: #1f4fb8;
+  --color-route-2: #b3246b;
+  --color-route-3: #12a08c;
+
   /* One hue from free-flowing to congested. Step 0 is for heatmap cells only, as it is
      too light for marks on a map. */
   --color-scale-0: #e4eefb;

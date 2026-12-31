@@ -37,7 +37,8 @@ Both data services listen on `127.0.0.1` only, so other machines on the network 
 | `app/api/v1/` | Version 1 endpoints |
 | `app/core/` | Settings, logging and error handling |
 | `app/schemas/` | Response models |
-| `app/services/` | Open-Meteo client, traffic analytics, forecasts, road network and response cache |
+| `app/services/` | Open-Meteo client, traffic analytics, forecasts, road network, route planner and response cache |
+| `app/routing/` | Road graph in memory, search, alternatives, estimates and directions |
 | `app/database/` | PostgreSQL and Redis connections and readiness checks |
 
 **Startup.** The application opens no connections at startup, so it runs when PostgreSQL or Redis is unavailable.
@@ -102,6 +103,13 @@ See [data-pipeline.md](data-pipeline.md#traffic-analysis) for definitions and fo
 - `/tiles` returns Mapbox vector tiles made by PostGIS, with one layer named `roads`. Tiles outside the network are empty. Zoom levels go up to 16, and local and service roads are included from 12.
 - Summary and junctions are cached in Redis for `ANALYTICS_CACHE_SECONDS`. Tiles are kept by the browser for the same time. The map adds the `version` of the summary to their address, so a new network is not mixed with old tiles.
 
+**Routes.** The endpoints under `/api/v1/routes` plan routes on the same network, which the API keeps in memory after the first request. See [routing.md](routing.md) for the method and the limits.
+
+- The search runs in a separate thread, at most two at a time, and stops after `ROUTING_TIMEOUT_SECONDS`.
+- Closed roads belong to one request. Nothing is written to the database, and responses are not cached.
+- Times are estimates without live traffic, and the response says so in `note`.
+- Messages of failed requests name the reason, such as a place too far from a road, and the page shows them as they are.
+
 **Errors.** Failed requests share one format:
 
 ```json
@@ -130,6 +138,8 @@ The Traffic Analytics page shows historical data from the San Francisco Bay Area
 The Forecast Center replays past forecasts for the same region and marks this beside its title. It opens on the time suggested by `/forecasts/times`. Date, time and horizon apply to the summary, the map, the sensor and the list of slowdowns, and the page names both the time of the forecast and the time it is for. The accuracy tables and the main factors always cover the whole test period. Speeds observed before the forecast are drawn as a solid line, forecasts as points with interval bars, and speeds observed afterwards as a dotted line on a grey background. A table repeats the forecasts and says when a speed fell outside its interval. If the forecasts are not loaded, the page says so and offers a retry.
 
 The Road Network page shows the city, so the top bar keeps its name and clock. The map draws the vector tiles of the API and can colour roads by class, by the source of the speed or by their part in the routing network. The last two views use a dashed line for assumed speeds and excluded roads, so they do not depend on colour. Details mark each value as mapped or assumed. The map itself needs a pointer, whereas the search and the list of junctions give access to roads and junctions with the keyboard. If tiles fail, the map says so and requests them again on demand.
+
+The Route Planner sets start and destination by road name or by a click on the map. Routes differ by colour, line pattern and number. After a closure, the original route stays on the map as a dotted line, and the comparison shows the difference. Everything also works with the keyboard: places come from the search or the centre of the map, which the arrow keys move, and roads can be closed from the list of directions.
 
 All maps share `base-map.tsx`, which loads the map, its controls and its error state.
 

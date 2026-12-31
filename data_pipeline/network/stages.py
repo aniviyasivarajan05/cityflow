@@ -14,6 +14,7 @@ from data_pipeline.network.analysis import (
 )
 from data_pipeline.network.graph import Area, build_network, mark_routable
 from data_pipeline.network.report import write_report
+from data_pipeline.network.rules import find_rules
 from data_pipeline.network.validation import validate_network
 from data_pipeline.storage.network import load_network, read_results, write_network
 
@@ -39,7 +40,8 @@ def run_build(paths: NetworkPaths, refresh: bool = False) -> None:
         settings.city_longitude, settings.city_latitude, settings.network_radius_km * 1000
     )
     network = build_network(elements, area)
-    findings = validate_network(network, elements, settings.network_drive_on_left)
+    rules = find_rules(network, elements)
+    findings = validate_network(network, rules, settings.network_drive_on_left)
     for finding in findings:
         level = logging.WARNING if finding.level == "warning" else logging.INFO
         logger.log(level, "%s: %s", finding.check, finding.message)
@@ -48,6 +50,7 @@ def run_build(paths: NetworkPaths, refresh: bool = False) -> None:
     places = calculate_betweenness(network)
     rank_junctions(network)
     summary = summarise_network(network, mark_routable(network), places)
+    summary["driving_rules"] = rules.summarise()
     if summary["routing"]["length_km"] < SMALLEST_MAIN_SHARE * summary["length_km"]:
         raise PipelineError("Less than half of the roads are connected with each other")
     results = {
@@ -67,7 +70,7 @@ def run_build(paths: NetworkPaths, refresh: bool = False) -> None:
         "extract": asdict(extract),
         "summary": summary | {"findings": [asdict(finding) for finding in findings]},
     }
-    write_network(network, results, paths)
+    write_network(network, rules, results, paths)
     logger.info(
         "%d junctions and %d segments with %.1f km",
         summary["junctions"],

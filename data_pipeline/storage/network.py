@@ -13,6 +13,7 @@ from sqlalchemy import Engine
 from data_pipeline.config import NetworkPaths
 from data_pipeline.errors import PipelineError
 from data_pipeline.network.graph import Network
+from data_pipeline.network.rules import DrivingRules
 from data_pipeline.storage.postgres import open_transaction, sync_rows
 
 # Greatest difference between the calculated length and that of PostGIS
@@ -37,13 +38,39 @@ FROM network.segments WHERE network_id = %(source)s
 """
 
 
+POINT_COLUMNS = pa.schema(
+    [
+        ("id", pa.int64()),
+        ("osm_node_id", pa.int64()),
+        ("kind", pa.string()),
+        ("access", pa.string()),
+        ("junction_id", pa.int64()),
+        ("segment_id", pa.int64()),
+        ("tags", pa.string()),
+        ("location", pa.string()),
+    ]
+)
+RESTRICTION_COLUMNS = pa.schema(
+    [
+        ("id", pa.int64()),
+        ("kind", pa.string()),
+        ("junction_id", pa.int64()),
+        ("from_way_id", pa.int64()),
+        ("to_way_id", pa.int64()),
+        ("problem", pa.string()),
+    ]
+)
+
+
 def to_wkb(geometry: shapely.Geometry) -> str:
     return shapely.to_wkb(
         shapely.set_srid(geometry, 4326), hex=True, include_srid=True
     )
 
 
-def write_network(network: Network, results: dict[str, Any], paths: NetworkPaths) -> None:
+def write_network(
+    network: Network, rules: DrivingRules, results: dict[str, Any], paths: NetworkPaths
+) -> None:
     junctions = [
         {
             "id": j.id,
@@ -77,9 +104,28 @@ def write_network(network: Network, results: dict[str, Any], paths: NetworkPaths
                 "path": to_wkb(shapely.LineString(s.points)),
             }
         )
+    points = [
+        {
+            "id": p.id,
+            "osm_node_id": p.osm_node_id,
+            "kind": p.kind,
+            "access": p.access,
+            "junction_id": p.junction_id,
+            "segment_id": p.segment_id,
+            "tags": json.dumps(p.tags, ensure_ascii=False, sort_keys=True),
+            "location": to_wkb(shapely.Point(p.longitude, p.latitude)),
+        }
+        for p in rules.points
+    ]
+    restrictions = [asdict(restriction) for restriction in rules.restrictions]
     paths.processed.mkdir(parents=True, exist_ok=True)
     pq.write_table(pa.Table.from_pylist(junctions), paths.junctions)
     pq.write_table(pa.Table.from_pylist(segments), paths.segments)
+    # The columns are stated because these lists can be empty.
+    pq.write_table(pa.Table.from_pylist(points, POINT_COLUMNS), paths.road_points)
+    pq.write_table(
+        pa.Table.from_pylist(restrictions, RESTRICTION_COLUMNS), paths.turn_restrictions
+    )
     # Written last, so an interrupted run leaves no complete result.
     paths.results.write_text(
         json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8"
@@ -120,7 +166,14 @@ def load_network(paths: NetworkPaths, engine: Engine | None = None) -> dict[str,
     with open_transaction(engine) as cursor:
         network = save_network(cursor, results)
         changed = 0
-        for name, path in (("junctions", paths.junctions), ("segments", paths.segments)):
+        for name, path in (
+            ("junctions", paths.junctions),
+            ("segments", paths.segments),
+            ("road_points", paths.road_points),
+            ("turn_restrictions", paths.turn_restrictions),
+        ):
+            if not path.exists():
+                raise PipelineError("The network is incomplete. Run `network build` first.")
             rows = pq.read_table(path)
             owner = pa.array([network] * rows.num_rows, pa.int32())
             counts[name], changes = sync_rows(

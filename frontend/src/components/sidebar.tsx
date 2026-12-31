@@ -14,15 +14,15 @@ export function Sidebar() {
     >
       <ul className="flex lg:flex-col">
         {navigation.map(({ label, href, icon: Icon }) => (
-          <li key={href} className="max-sm:flex-1">
+          <li key={href} className="max-md:flex-1">
             <Link
               href={href}
               aria-current={pathname === href ? "page" : undefined}
-              className="group flex h-10 items-center gap-2 border-b-2 border-transparent px-1 font-medium text-ink-muted max-sm:justify-center max-sm:text-center max-sm:text-xs max-sm:leading-tight sm:px-2 sm:whitespace-nowrap hover:text-ink aria-[current=page]:border-brand aria-[current=page]:text-ink lg:border-b-0 lg:border-l-2 lg:pl-3.5"
+              className="group flex h-10 items-center gap-2 border-b-2 border-transparent px-1 font-medium text-ink-muted max-md:justify-center max-md:text-center max-md:text-xs max-md:leading-tight md:px-2 md:whitespace-nowrap hover:text-ink aria-[current=page]:border-brand aria-[current=page]:text-ink lg:border-b-0 lg:border-l-2 lg:pl-3.5"
             >
               <Icon
                 aria-hidden="true"
-                className="size-4 max-sm:hidden group-aria-[current=page]:text-brand"
+                className="size-4 max-md:hidden group-aria-[current=page]:text-brand"
                 strokeWidth={1.5}
               />
               {label}

@@ -192,6 +192,15 @@ class NetworkPaths:
         return self.processed / "segments.parquet"
 
     @property
+    def road_points(self) -> Path:
+        """Gates and traffic signals."""
+        return self.processed / "road-points.parquet"
+
+    @property
+    def turn_restrictions(self) -> Path:
+        return self.processed / "turn-restrictions.parquet"
+
+    @property
     def results(self) -> Path:
         return self.processed / "results.json"
 

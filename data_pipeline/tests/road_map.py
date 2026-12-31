@@ -44,6 +44,22 @@ class RoadMap:
             }
         )
 
+    def restrict(
+        self, number: int, kind: str, start: int, via: int, end: int, **tags: str
+    ) -> None:
+        self.elements.append(
+            {
+                "type": "relation",
+                "id": number,
+                "members": [
+                    {"type": "way", "ref": start, "role": "from"},
+                    {"type": "node", "ref": via, "role": "via"},
+                    {"type": "way", "ref": end, "role": "to"},
+                ],
+                "tags": {"type": "restriction", "restriction": kind, **tags},
+            }
+        )
+
     def build(self, area: Area = AREA) -> Network:
         return build_network(self.elements, area)
 

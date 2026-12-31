@@ -211,6 +211,7 @@ def test_search_ignores_spaces_and_punctuation(api: TestClient, query: str) -> N
     assert road["length_km"] == pytest.approx(0.4)
     assert road["longest_segment_id"] == 1000
     assert road["bounds"]["west"] == pytest.approx(LONGITUDE - 0.002)
+    assert road["middle"]["longitude"] == pytest.approx(LONGITUDE - 0.001)
 
 
 @pytest.mark.parametrize("query", ["unknown", "..", "%%", "'; --"])

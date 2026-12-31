@@ -2,7 +2,6 @@
 
 import math
 from collections import defaultdict
-from collections.abc import Iterable
 from typing import Any
 
 import numpy as np
@@ -11,10 +10,10 @@ from shapely import STRtree
 
 from data_pipeline.errors import PipelineError
 from data_pipeline.network.graph import Network, Segment, measure
+from data_pipeline.network.rules import DrivingRules, check_rules
 from data_pipeline.validation import Finding
 
 SHORT_SEGMENT_M = 1
-BLOCKING_BARRIERS = {"gate", "lift_gate", "swing_gate", "bollard", "block", "chain"}
 
 
 def check_geometry(segments: list[Segment]) -> Finding:
@@ -140,35 +139,24 @@ def check_crossings(segments: list[Segment]) -> Finding:
     )
 
 
-def check_tags(network: Network, elements: Iterable[dict[str, Any]]) -> Finding:
+def check_tags(network: Network) -> Finding:
     invalid: dict[str, set[int]] = defaultdict(set)
     for segment in network.segments:
         for key in segment.attributes.invalid:
             invalid[key].add(segment.osm_way_id)
     counts = {key: len(ways) for key, ways in sorted(invalid.items())}
-    gates = restrictions = 0
-    for item in elements:
-        tags = item.get("tags", {})
-        if item["type"] == "relation":
-            restrictions += 1
-        elif item["type"] == "node" and tags.get("barrier") in BLOCKING_BARRIERS:
-            gates += 1
     return Finding(
         "tags",
         "warning" if counts else "info",
-        f"{sum(counts.values())} values are not plausible and are treated as missing. "
-        f"{gates} gates and barriers and {restrictions} turn restrictions are mapped "
-        "but not part of the graph",
+        f"{sum(counts.values())} values are not plausible and are treated as missing",
         {
             "invalid_ways": counts,
-            "barriers": gates,
-            "turn_restrictions": restrictions,
         },
     )
 
 
 def validate_network(
-    network: Network, elements: list[dict[str, Any]], drive_on_left: bool
+    network: Network, rules: DrivingRules, drive_on_left: bool
 ) -> list[Finding]:
     if not network.segments:
         raise PipelineError("The area contains no roads for motor vehicles")
@@ -179,5 +167,6 @@ def validate_network(
         check_roundabouts(network.segments, drive_on_left),
         check_one_way_ends(network),
         check_crossings(network.segments),
-        check_tags(network, elements),
+        check_tags(network),
+        check_rules(rules),
     ]
