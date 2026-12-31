@@ -1,23 +1,21 @@
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import asdict, replace
-from uuid import uuid4
 
 import pandas as pd
 import pytest
 from sqlalchemy import Engine, text
-from sqlalchemy.exc import OperationalError
 
 from data_pipeline.analysis import analyse
 from data_pipeline.cleaning import clean, get_local_hours, split
-from data_pipeline.config import DatabaseSettings, Paths, Rules
+from data_pipeline.config import Paths, Rules
 from data_pipeline.dataset import KMH_PER_MPH
 from data_pipeline.flat_review import review_flat_readings
 from data_pipeline.reporting import write_report
 from data_pipeline.sources import RawData
 from data_pipeline.shared_days import compare_shared_days, summarise_shared_days
 from data_pipeline.storage.parquet import read_readings, write_analysis, write_dataset
-from data_pipeline.storage.postgres import create_database_engine, load
+from data_pipeline.storage.postgres import load
 from data_pipeline.validation import validate, write_findings
 
 MakeSpeeds = Callable[[str, int], pd.DataFrame]
@@ -49,27 +47,6 @@ def store(raw: RawData, paths: Paths) -> int:
     analysis = analyse(read_readings(paths), replace(rules, free_flow_min_nights=1))
     write_analysis(analysis, paths)
     return rows
-
-
-@pytest.fixture
-def engine() -> Iterator[Engine]:
-    """A temporary database, so that the tests never touch the real one."""
-    settings = DatabaseSettings()
-    name = f"cityflow_test_{uuid4().hex}"
-    server = create_database_engine(settings).execution_options(
-        isolation_level="AUTOCOMMIT"
-    )
-    try:
-        with server.connect() as connection:
-            connection.execute(text(f"CREATE DATABASE {name}"))
-    except OperationalError:
-        pytest.skip("PostgreSQL is not running")
-    engine = create_database_engine(settings.model_copy(update={"postgres_db": name}))
-    yield engine
-    engine.dispose()
-    with server.connect() as connection:
-        connection.execute(text(f"DROP DATABASE {name} WITH (FORCE)"))
-    server.dispose()
 
 
 def test_readings_are_partitioned_and_repeatable(raw: RawData, paths: Paths) -> None:

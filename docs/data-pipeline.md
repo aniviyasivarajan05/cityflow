@@ -4,6 +4,8 @@ The pipeline imports PEMS-BAY, a public dataset of freeway speeds. It verifies t
 
 **The data covers the San Francisco Bay Area in California, not Thrissur. It contains speeds only and has no vehicle counts.** It is stored with the label `historical` and must not be presented as live or local traffic.
 
+The separate `network` command imports the road network of the city from OpenStreetMap. It is described in [road-network.md](road-network.md). The rest of this page is about PEMS-BAY.
+
 ## Source and licence
 
 | | |
@@ -247,7 +249,7 @@ Readings are rarest around 0.60 to 0.70 and increase steadily above. 0.70 is the
 | `traffic.daily_speed_bins` | Analysed readings per local day and 5 km/h speed step |
 | `traffic.analysis_results` | Method and results for the whole period |
 
-The same migrations create the tables `forecast_runs`, `forecast_sensors`, `speed_forecasts` and `observed_speeds`, which the [forecasting package](forecasting.md#replay) fills.
+The same migrations create the tables `forecast_runs`, `forecast_sensors`, `speed_forecasts` and `observed_speeds`, which the [forecasting package](forecasting.md#replay) fills, and the [`network` schema](road-network.md#storage).
 
 Sums and counts are stored so that any selection of days can be averaged with every reading weighing the same. An hour without any analysed reading is kept with empty speeds. A load runs in one transaction. It updates rows that differ, adds new ones and removes those that are no longer in the files, so a failed load leaves the previous data in place.
 

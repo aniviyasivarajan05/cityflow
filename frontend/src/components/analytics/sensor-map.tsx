@@ -10,6 +10,7 @@ import type {
 import { useEffect, useState } from "react";
 import { ChartTooltip } from "@/components/analytics/chart-tooltip";
 import { BaseMap, type MapView } from "@/components/base-map";
+import { MapTooltip } from "@/components/map-tooltip";
 import { analyticsRegion } from "@/config/region";
 import {
   getRoadName,
@@ -18,6 +19,7 @@ import {
   type Sensor,
 } from "@/lib/analytics";
 import { formatNumber, formatPercent } from "@/lib/format";
+import { getFirstLabelLayer, resolveColor } from "@/lib/map";
 
 const SOURCE = "sensors";
 const LAYER = "sensors";
@@ -32,14 +34,6 @@ const VIEW: MapView = {
   ],
   padding: 32,
 };
-
-/** MapLibre cannot read CSS variables. */
-function resolveColor(color: string): string {
-  const name = /^var\((.+)\)$/.exec(color)?.[1];
-  if (!name) return color;
-  const styles = getComputedStyle(document.documentElement);
-  return styles.getPropertyValue(name).trim() || "#000000";
-}
 
 export type MapSensor = Pick<
   Sensor,
@@ -115,8 +109,6 @@ function SensorLayer({
       return;
     }
     map.addSource(SOURCE, { type: "geojson", data });
-    // Below the labels, so place names stay readable
-    const labels = map.getStyle().layers.find(({ type }) => type === "symbol");
     const layer: CircleLayerSpecification = {
       id: LAYER,
       type: "circle",
@@ -124,7 +116,7 @@ function SensorLayer({
       layout: { "circle-sort-key": ["get", "order"] },
       paint: { "circle-color": ["get", "color"] },
     };
-    map.addLayer(layer, labels?.id);
+    map.addLayer(layer, getFirstLabelLayer(map));
   }, [map, sensors]);
 
   useEffect(() => {
@@ -186,17 +178,8 @@ function SensorLayer({
 
   const sensor = hover && sensors.find(({ sensor_id }) => sensor_id === hover.id);
   if (!hover || !sensor) return null;
-  const { clientWidth, clientHeight } = map.getContainer();
   return (
-    <div
-      className="pointer-events-none absolute z-10"
-      style={{
-        left: hover.x,
-        top: hover.y,
-        // Opens towards the centre, so the tooltip stays inside the map.
-        transform: `translate(${hover.x > clientWidth / 2 ? "calc(-100% - 12px)" : "12px"}, ${hover.y > clientHeight / 2 ? "calc(-100% - 12px)" : "12px"})`,
-      }}
-    >
+    <MapTooltip map={map} x={hover.x} y={hover.y}>
       <ChartTooltip
         title={`Sensor ${sensor.sensor_id}, ${getRoadName(sensor)}`}
         rows={
@@ -214,7 +197,7 @@ function SensorLayer({
               ]
         }
       />
-    </div>
+    </MapTooltip>
   );
 }
 

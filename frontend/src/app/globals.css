@@ -24,6 +24,14 @@
   --color-data-weekend: #c4387f;
   --color-data-speed: #2563eb;
 
+  /* Roads by class, from main to local roads. */
+  --color-road-trunk: #b3246b;
+  --color-road-primary: #1f4fb8;
+  --color-road-secondary: #3b82f6;
+  --color-road-tertiary: #12a08c;
+  --color-road-local: #6f7b8c;
+  --color-road-service: #9aa4b2;
+
   /* One hue from free-flowing to congested. Step 0 is for heatmap cells only, as it is
      too light for marks on a map. */
   --color-scale-0: #e4eefb;

@@ -40,6 +40,24 @@ class RuleSettings(BaseSettings):
     free_flow_min_nights: int = Field(12, ge=1)
 
 
+class NetworkSettings(BaseSettings):
+    """The area of the road network and the service that supplies it."""
+
+    model_config = SettingsConfigDict(
+        env_file=PROJECT_ROOT / ".env", env_file_encoding="utf-8", extra="ignore"
+    )
+
+    city_name: str = "Thrissur"
+    city_latitude: float = Field(10.5276, ge=-85, le=85)
+    city_longitude: float = Field(76.2144, ge=-180, le=180)
+    # Overpass is a shared public service, so the size of one request is limited.
+    network_radius_km: float = Field(8, ge=0.5, le=25)
+    # Decides the direction in which roundabouts are expected to run.
+    network_drive_on_left: bool = True
+    overpass_url: str = "https://overpass-api.de/api/interpreter"
+    overpass_timeout_seconds: int = Field(120, ge=10, le=600)
+
+
 @dataclass(frozen=True)
 class Rules:
     """The adjustable limits. docs/data-pipeline.md gives the reasons for the defaults."""
@@ -58,15 +76,21 @@ class Rules:
         return round(self.flat_limit_hours * READINGS_PER_HOUR)
 
 
-def read_rules() -> Rules:
+def read_settings[T: BaseSettings](model: type[T]) -> T:
+    """Read settings from .env and name the variable of every invalid value."""
+    prefix = model.model_config.get("env_prefix", "")
     try:
-        return Rules(**RuleSettings().model_dump())
+        return model()
     except ValidationError as exc:
         problems = "; ".join(
-            f"PIPELINE_{'_'.join(map(str, error['loc'])).upper()}: {error['msg']}"
+            f"{prefix}{'_'.join(map(str, error['loc'])).upper()}: {error['msg']}"
             for error in exc.errors()
         )
         raise PipelineError(f"The settings are not valid. {problems}") from exc
+
+
+def read_rules() -> Rules:
+    return Rules(**read_settings(RuleSettings).model_dump())
 
 
 @dataclass(frozen=True)
@@ -134,3 +158,43 @@ class Paths:
     @property
     def report_markdown(self) -> Path:
         return self.processed / "quality-report.md"
+
+
+@dataclass(frozen=True)
+class NetworkPaths:
+    """Locations of the road network files, all below one data folder."""
+
+    data: Path = PROJECT_ROOT / "data"
+
+    @property
+    def raw(self) -> Path:
+        return self.data / "raw" / "openstreetmap"
+
+    @property
+    def extract(self) -> Path:
+        return self.raw / "roads.json"
+
+    @property
+    def extract_details(self) -> Path:
+        """Date, checksum and query of the extract."""
+        return self.raw / "extract.json"
+
+    @property
+    def processed(self) -> Path:
+        return self.data / "processed" / "road-network"
+
+    @property
+    def junctions(self) -> Path:
+        return self.processed / "junctions.parquet"
+
+    @property
+    def segments(self) -> Path:
+        return self.processed / "segments.parquet"
+
+    @property
+    def results(self) -> Path:
+        return self.processed / "results.json"
+
+    @property
+    def report(self) -> Path:
+        return self.processed / "network-report.md"

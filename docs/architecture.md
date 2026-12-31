@@ -6,14 +6,15 @@
 | --- | --- | --- |
 | Frontend | `frontend/` | Web interface, rendered with Next.js |
 | Backend | `backend/` | HTTP API, configuration and service checks |
-| Data pipeline | `data_pipeline/` | Import and analysis of historical traffic data |
+| Data pipeline | `data_pipeline/` | Import and analysis of historical traffic data and of the road network |
 | Forecasting | `forecasting/` | Training, evaluation and replay of speed forecasts on historical data |
 | PostgreSQL with PostGIS | `docker-compose.yml` | Relational and geospatial storage |
-| Redis | `docker-compose.yml` | Cache for weather, air quality, traffic analytics and forecasts |
+| Redis | `docker-compose.yml` | Cache for weather, air quality, traffic analytics, forecasts and road network figures |
 | Open-Meteo | External service | Weather and air quality data |
 | OpenFreeMap | External service | Map style and tiles |
+| Overpass API | External service | OpenStreetMap roads, requested once by the data pipeline |
 
-PostgreSQL stores the historical traffic data and the replayed forecasts in the `traffic` schema. The backend only reads them, for the Traffic Analytics and Forecast Center pages.
+PostgreSQL stores the historical traffic data and the replayed forecasts in the `traffic` schema. The backend only reads them, for the Traffic Analytics and Forecast Center pages. The road network of the city is in the `network` schema.
 
 ## How the components connect
 
@@ -21,8 +22,8 @@ PostgreSQL stores the historical traffic data and the replayed forecasts in the 
 2. The Overview page calls the backend from the browser at `NEXT_PUBLIC_API_BASE_URL`. The backend accepts browser requests from the origins in `CORS_ORIGINS`.
 3. The browser loads the map style and tiles directly from OpenFreeMap.
 4. The backend requests weather and air quality from Open-Meteo and caches them in Redis on port 6379.
-5. The backend reads traffic aggregates and stored forecasts from PostgreSQL on port 5433 and caches the responses in Redis. It also checks both services when readiness is requested.
-6. The data pipeline runs on demand from the command line, independently of the backend. It writes Parquet files below `data/` and loads PostgreSQL. See [data-pipeline.md](data-pipeline.md).
+5. The backend reads traffic aggregates, stored forecasts and the road network from PostgreSQL on port 5433 and caches the responses in Redis. It also checks both services when readiness is requested.
+6. The data pipeline runs on demand from the command line, independently of the backend. It writes Parquet files below `data/` and loads PostgreSQL. See [data-pipeline.md](data-pipeline.md). Its `network` command imports the roads of the city from OpenStreetMap. See [road-network.md](road-network.md).
 7. The forecasting package runs on demand from the command line. It reads the Parquet files and writes models and reports below `data/forecasting/`. Its `replay` command loads forecasts for past times into PostgreSQL. The backend reads these and never loads a model. See [forecasting.md](forecasting.md).
 
 Both data services listen on `127.0.0.1` only, so other machines on the network cannot reach them. Host port 5433 avoids a clash with a local PostgreSQL installation.
@@ -36,7 +37,7 @@ Both data services listen on `127.0.0.1` only, so other machines on the network 
 | `app/api/v1/` | Version 1 endpoints |
 | `app/core/` | Settings, logging and error handling |
 | `app/schemas/` | Response models |
-| `app/services/` | Open-Meteo client, traffic analytics, forecasts and response cache |
+| `app/services/` | Open-Meteo client, traffic analytics, forecasts, road network and response cache |
 | `app/database/` | PostgreSQL and Redis connections and readiness checks |
 
 **Startup.** The application opens no connections at startup, so it runs when PostgreSQL or Redis is unavailable.
@@ -93,6 +94,14 @@ See [data-pipeline.md](data-pipeline.md#traffic-analysis) for definitions and fo
 - Caching, the time limit and the behaviour without Redis are the same as for traffic analytics.
 - If the tables or the forecasts are missing, the endpoints return 503 with the message "Forecasts have not been loaded". This response is not cached.
 
+**Road network.** The endpoints under `/api/v1/network` read the roads stored by [`data_pipeline network`](road-network.md). They never contact OpenStreetMap.
+
+- The network belongs to `CITY_NAME`. If none is stored for this city, the endpoints return 503 with the message "The road network has not been loaded". This response is not cached.
+- `/segments/{segment_id}` returns direction, lanes, speed and bridge each with `source`, which is `mapped` or `assumed`. An assumed speed is not a legal limit.
+- `/roads` compares names and numbers without case, spaces and punctuation, so "mg road" finds "M.G. Road". Longer roads and names that start with the text come first.
+- `/tiles` returns Mapbox vector tiles made by PostGIS, with one layer named `roads`. Tiles outside the network are empty. Zoom levels go up to 16, and local and service roads are included from 12.
+- Summary and junctions are cached in Redis for `ANALYTICS_CACHE_SECONDS`. Tiles are kept by the browser for the same time. The map adds the `version` of the summary to their address, so a new network is not mixed with old tiles.
+
 **Errors.** Failed requests share one format:
 
 ```json
@@ -119,6 +128,8 @@ The city is loaded once by `CityProvider`, which supplies the top bar, the map a
 The Traffic Analytics page shows historical data from the San Francisco Bay Area. On this page the top bar names that region instead of the city and has no clock, and the period beside the title comes from the data. The filters apply to every figure, chart and table. The remark on weekdays and weekends covers the whole period and says so. While a filter loads, the previous content stays visible but faded. The sensor map and the heatmap use one blue scale from light to dark, so they can be read without telling red from green. Weekend lines are also dashed. Sensors can be selected on the map, in the table or from a list.
 
 The Forecast Center replays past forecasts for the same region and marks this beside its title. It opens on the time suggested by `/forecasts/times`. Date, time and horizon apply to the summary, the map, the sensor and the list of slowdowns, and the page names both the time of the forecast and the time it is for. The accuracy tables and the main factors always cover the whole test period. Speeds observed before the forecast are drawn as a solid line, forecasts as points with interval bars, and speeds observed afterwards as a dotted line on a grey background. A table repeats the forecasts and says when a speed fell outside its interval. If the forecasts are not loaded, the page says so and offers a retry.
+
+The Road Network page shows the city, so the top bar keeps its name and clock. The map draws the vector tiles of the API and can colour roads by class, by the source of the speed or by their part in the routing network. The last two views use a dashed line for assumed speeds and excluded roads, so they do not depend on colour. Details mark each value as mapped or assumed. The map itself needs a pointer, whereas the search and the list of junctions give access to roads and junctions with the keyboard. If tiles fail, the map says so and requests them again on demand.
 
 All maps share `base-map.tsx`, which loads the map, its controls and its error state.
 

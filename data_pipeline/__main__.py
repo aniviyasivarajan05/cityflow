@@ -7,11 +7,12 @@ from dataclasses import asdict
 from data_pipeline import reporting
 from data_pipeline.analysis import analyse
 from data_pipeline.cleaning import clean, get_local_hours, split
-from data_pipeline.config import Paths, read_rules
+from data_pipeline.config import NetworkPaths, Paths, read_rules
 from data_pipeline.dataset import FILES
 from data_pipeline.download import download
 from data_pipeline.errors import PipelineError
 from data_pipeline.flat_review import review_flat_readings
+from data_pipeline.network.stages import NETWORK_STAGES
 from data_pipeline.sources import read_raw
 from data_pipeline.shared_days import compare_shared_days, summarise_shared_days
 from data_pipeline.storage.parquet import read_readings, write_analysis, write_dataset
@@ -83,12 +84,33 @@ def main(arguments: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     for name, (_, description) in STAGES.items():
         commands.add_parser(name, help=description)
-    commands.add_parser("run", help="run every stage in order")
-    command = parser.parse_args(arguments).command
+    commands.add_parser("run", help="run every stage above in order")
+    network = commands.add_parser(
+        "network", help="import the road network of the city, independent of `run`"
+    )
+    network.add_argument(
+        "stage",
+        nargs="?",
+        choices=NETWORK_STAGES,
+        help="one step only: "
+        + "; ".join(f"{name}: {text}" for name, (_, text) in NETWORK_STAGES.items()),
+    )
+    network.add_argument(
+        "--refresh",
+        action="store_true",
+        help="request new data even if a valid extract is present",
+    )
+    options = parser.parse_args(arguments)
+    command = options.command
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
     logging.getLogger("httpx2").setLevel(logging.WARNING)
     try:
+        if command == "network":
+            for name in [options.stage] if options.stage else NETWORK_STAGES:
+                logger.info("Stage: %s", name)
+                NETWORK_STAGES[name][0](NetworkPaths(), options.refresh)
+            return 0
         for name in STAGES if command == "run" else [command]:
             logger.info("Stage: %s", name)
             STAGES[name][0](Paths())

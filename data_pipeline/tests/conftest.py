@@ -1,12 +1,16 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from uuid import uuid4
 
 import numpy as np
 import pandas as pd
 import pytest
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import OperationalError
 
-from data_pipeline.config import Paths
+from data_pipeline.config import DatabaseSettings, Paths
 from data_pipeline.sources import RawData
+from data_pipeline.storage.postgres import create_database_engine
 
 SENSOR_IDS = ["1001", "1002", "1003"]
 
@@ -52,3 +56,24 @@ def make_raw() -> Callable[[pd.DataFrame], RawData]:
 @pytest.fixture
 def paths(tmp_path: Path) -> Paths:
     return Paths(tmp_path)
+
+
+@pytest.fixture
+def engine() -> Iterator[Engine]:
+    """A temporary database, so that the tests never touch the real one."""
+    settings = DatabaseSettings()
+    name = f"cityflow_test_{uuid4().hex}"
+    server = create_database_engine(settings).execution_options(
+        isolation_level="AUTOCOMMIT"
+    )
+    try:
+        with server.connect() as connection:
+            connection.execute(text(f"CREATE DATABASE {name}"))
+    except OperationalError:
+        pytest.skip("PostgreSQL is not running")
+    engine = create_database_engine(settings.model_copy(update={"postgres_db": name}))
+    yield engine
+    engine.dispose()
+    with server.connect() as connection:
+        connection.execute(text(f"DROP DATABASE {name} WITH (FORCE)"))
+    server.dispose()

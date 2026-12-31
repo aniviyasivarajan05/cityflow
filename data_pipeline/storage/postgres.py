@@ -182,38 +182,41 @@ DERIVED_TABLES = (
 )
 
 
-def sync_table(
-    cursor: Cursor, table: DerivedTable, rows: pa.Table, source: int
+def join_names(names: Sequence[str], pattern: str, separator: str) -> sql.Composed:
+    return sql.SQL(separator).join(
+        sql.SQL(pattern).format(name=sql.Identifier(name)) for name in names
+    )
+
+
+def sync_rows(
+    cursor: Cursor,
+    target: sql.Identifier,
+    staging: str,
+    keys: Sequence[str],
+    rows: pa.Table,
+    owned: sql.Composable,
+    source: int,
 ) -> tuple[int, int]:
-    """Make the table equal to the rows, and return the row count and rows changed."""
-    target = sql.Identifier("traffic", table.name)
-    staging = sql.Identifier(f"new_{table.name}")
+    """Make the owned part of a table equal to the rows.
+
+    Rows without a change are left alone. Returns the row count and the rows changed.
+    """
+    table = sql.Identifier(staging)
     cursor.execute(
         sql.SQL(
             "CREATE TEMP TABLE {} (LIKE {} INCLUDING DEFAULTS) ON COMMIT DROP"
-        ).format(staging, target)
+        ).format(table, target)
     )
-    copy_table(cursor, f"new_{table.name}", rows)
-
-    def join(names: Sequence[str], pattern: str, separator: str) -> sql.Composed:
-        return sql.SQL(separator).join(
-            sql.SQL(pattern).format(name=sql.Identifier(name)) for name in names
-        )
-
-    owned = sql.SQL(
-        "t.sensor_id IN (SELECT id FROM traffic.sensors WHERE data_source_id = %(source)s)"
-        if table.per_sensor
-        else "t.data_source_id = %(source)s"
-    )
+    copy_table(cursor, staging, rows)
     cursor.execute(
         sql.SQL(
             "DELETE FROM {} t WHERE {} AND NOT EXISTS (SELECT FROM {} n WHERE {})"
-        ).format(target, owned, staging, join(table.keys, "n.{name} = t.{name}", " AND ")),
+        ).format(target, owned, table, join_names(keys, "n.{name} = t.{name}", " AND ")),
         {"source": source},
     )
     changed = cursor.rowcount
     names = rows.column_names
-    values = [name for name in names if name not in table.keys]
+    values = [name for name in names if name not in keys]
     cursor.execute(
         sql.SQL(
             "INSERT INTO {target} AS t ({names}) SELECT {names} FROM {staging} "
@@ -221,15 +224,27 @@ def sync_table(
             "WHERE ROW({current}) IS DISTINCT FROM ROW({new})"
         ).format(
             target=target,
-            staging=staging,
-            names=join(names, "{name}", ", "),
-            keys=join(table.keys, "{name}", ", "),
-            updates=join(values, "{name} = excluded.{name}", ", "),
-            current=join(values, "t.{name}", ", "),
-            new=join(values, "excluded.{name}", ", "),
+            staging=table,
+            names=join_names(names, "{name}", ", "),
+            keys=join_names(keys, "{name}", ", "),
+            updates=join_names(values, "{name} = excluded.{name}", ", "),
+            current=join_names(values, "t.{name}", ", "),
+            new=join_names(values, "excluded.{name}", ", "),
         )
     )
     return rows.num_rows, changed + cursor.rowcount
+
+
+def sync_table(
+    cursor: Cursor, table: DerivedTable, rows: pa.Table, source: int
+) -> tuple[int, int]:
+    owned = sql.SQL(
+        "t.sensor_id IN (SELECT id FROM traffic.sensors WHERE data_source_id = %(source)s)"
+        if table.per_sensor
+        else "t.data_source_id = %(source)s"
+    )
+    target = sql.Identifier("traffic", table.name)
+    return sync_rows(cursor, target, f"new_{table.name}", table.keys, rows, owned, source)
 
 
 def read_derived(path: Path, table: DerivedTable, sensors: dict[str, int], source: int) -> pa.Table:
