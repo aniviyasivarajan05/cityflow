@@ -91,6 +91,7 @@ export const segment: SegmentDetails = {
   road_class: "primary",
   oneway: { value: true, source: "mapped" },
   lanes: { value: 2, source: "assumed" },
+  mapped_lanes: null,
   speed_kmh: { value: 50, source: "assumed" },
   bridge: { value: false, source: "assumed" },
   tunnel: false,
@@ -119,6 +120,8 @@ export async function respond(url: string): Promise<Response> {
       id: 2000,
       name: null,
       speed_kmh: { value: 30, source: "mapped" },
+      lanes: { value: 2, source: "corrected" },
+      mapped_lanes: 4,
     });
   }
   if (path.startsWith("segments/")) return Response.json(segment);

@@ -137,6 +137,8 @@ test("shows a road selected on the map", async () => {
 
   expect(await screen.findByText("Unnamed road")).toBeTruthy();
   expect(getRow("Speed limit")).toBe("Speed limit30 km/hMapped");
+  expect(getRow("Lanes")).toBe("Lanes2Corrected");
+  expect(screen.getByText(/OpenStreetMap has 4 lanes here/)).toBeTruthy();
 });
 
 test("highlights an important junction and explains the measure", async () => {

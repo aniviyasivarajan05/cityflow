@@ -86,6 +86,7 @@ export interface SlowRoad extends SegmentState {
 }
 
 export interface NetworkState {
+  version: string;
   time: string;
   until: string;
   summary: NetworkInterval;
@@ -105,6 +106,7 @@ export interface SegmentInterval {
 }
 
 export interface SegmentDay {
+  version: string;
   id: number;
   name: string | null;
   road_class: string;
@@ -118,7 +120,8 @@ export interface SegmentDay {
 const BASE = "/api/v1/simulation";
 
 export const getInfo = () => get<SimulationInfo>(`${BASE}/info`, "intervals");
-export const getRoads = () => get<{ roads: SimulatedRoad[] }>(`${BASE}/roads`, "roads");
+export const getRoads = () =>
+  get<{ version: string; roads: SimulatedRoad[] }>(`${BASE}/roads`, "roads");
 export const getState = (time: string) =>
   get<NetworkState>(`${BASE}/network?${new URLSearchParams({ time })}`, "segments");
 export const getDay = (id: string) =>
@@ -178,6 +181,7 @@ export function formatValue(value: unknown): string {
   if (typeof value === "number") {
     return value.toLocaleString("en", { maximumFractionDigits: 5 });
   }
+  if (typeof value === "boolean") return value ? "yes" : "no";
   if (Array.isArray(value)) return value.map(formatValue).join(", ");
   if (value && typeof value === "object") {
     return Object.entries(value)

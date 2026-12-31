@@ -310,7 +310,11 @@ def test_nothing_is_added_without_the_queue(api: TestClient, queue: MemoryQueue)
     queue.broken = True
     assert "queue" in create(api, 503)["error"]["message"]
     content = api.get(f"{BASE}/scenarios").json()
-    assert content == {"worker": {"state": "unknown"}, "scenarios": []}
+    assert content == {
+            "version": "v1",
+            "worker": {"state": "unknown"},
+            "scenarios": [],
+        }
 
 
 def test_the_list_reports_a_missing_worker(api: TestClient, queue: MemoryQueue) -> None:

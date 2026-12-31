@@ -258,6 +258,26 @@ test("says when the queue cannot be reached", async () => {
   expect(screen.getByText("The simulation queue cannot be reached")).toBeTruthy();
 });
 
+test("shows an outdated result only on request and marks it", async () => {
+  await renderPage({ scenarios: [createScenarioRow({ outdated: true })] });
+  expect(screen.queryByText("Key figures")).toBeNull();
+  expect(screen.getByRole("cell", { name: "Outdated" })).toBeTruthy();
+  fireEvent.click(button("Example: High Road closed"));
+  expect(await screen.findByText("Key figures")).toBeTruthy();
+  expect(screen.getByText(/must not be compared with the other results/)).toBeTruthy();
+});
+
+test("does not mix results from before and after a new simulation", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await renderPage();
+  server.version = "def456";
+  await act(() => vi.advanceTimersByTimeAsync(15_100));
+  expect(await screen.findByText("New results are available")).toBeTruthy();
+  expect(screen.queryByText("Key figures")).toBeNull();
+  fireEvent.click(button("Show the new results"));
+  expect(await screen.findByText("Map")).toBeTruthy();
+});
+
 test("explains a missing setup and loads again", async () => {
   fetchMock.mockImplementation(async () =>
     Response.json(

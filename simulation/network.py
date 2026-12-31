@@ -46,6 +46,8 @@ CLASS_PRIORITY = {
 }
 # Lane markings that netconvert can use where they are mapped
 LANE_TAGS = ("turn:lanes", "turn:lanes:forward", "turn:lanes:backward")
+# Added to the class of roads with narrower lanes, which become a type of their own
+NARROW = "_narrow"
 # Distance from a closed gate at which the roads on both sides end
 GATE_GAP_M = 1
 NETCONVERT_OPTIONS = (
@@ -79,6 +81,9 @@ class StudySegment:
     level: int
     length_m: float
     points: tuple[tuple[float, float], ...]  # Longitude and latitude
+    speed_assumed: bool = False
+    # Only for roads that are narrower than the others
+    lane_width_m: float | None = None
 
 
 @dataclass(frozen=True)
@@ -147,6 +152,7 @@ def read_study_area(paths: NetworkPaths, assumptions: Assumptions) -> StudyArea:
                     "lanes",
                     "lanes_assumed",
                     "speed_kmh",
+                    "speed_assumed",
                     "level",
                     "length_m",
                 )
@@ -314,7 +320,7 @@ class OsmWriter:
 
     def add_way(self, segment: StudySegment, nodes: list[int], part: int) -> None:
         tags = {
-            "highway": segment.road_class,
+            "highway": segment.road_class + (NARROW if segment.lane_width_m else ""),
             "oneway": "yes" if segment.oneway else "no",
             "lanes": str(self.count_lanes(segment)),
             "maxspeed": f"{segment.speed_kmh * self.get_factor(segment):g}",
@@ -404,19 +410,26 @@ def find_restricted_segments(study: StudyArea, rule: Restriction) -> tuple[int, 
     return None
 
 
-def write_types(path: Path, heavy_classes: Iterable[str], lane_width: float) -> None:
+def write_types(
+    path: Path,
+    heavy_classes: Iterable[str],
+    lane_width: float,
+    narrow_width: float | None = None,
+) -> None:
     """Road types without the assumptions of SUMO, which are made for Europe."""
+    widths = {"": lane_width} | ({NARROW: narrow_width} if narrow_width else {})
     heavy = set(heavy_classes)
     lines = ["<types>"]
     for name, priority in CLASS_PRIORITY.items():
         allowed = "passenger taxi motorcycle delivery"
         if name in heavy:
             allowed += " bus truck"
-        lines.append(
-            f'<type id="highway.{name}" priority="{priority}" numLanes="1" '
-            f'speed="{ASSUMED_SPEED_KMH[name] / 3.6:.2f}" width="{lane_width}" '
+        lines += [
+            f'<type id="highway.{name}{ending}" priority="{priority}" numLanes="1" '
+            f'speed="{ASSUMED_SPEED_KMH[name] / 3.6:.2f}" width="{width}" '
             f'allow="{allowed}" oneway="false"/>'
-        )
+            for ending, width in widths.items()
+        ]
     path.write_text("\n".join([*lines, "</types>"]), encoding="utf-8")
 
 

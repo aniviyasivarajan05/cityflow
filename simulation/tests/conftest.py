@@ -203,7 +203,7 @@ def workflow(tmp_path_factory: pytest.TempPathFactory, assumptions: Assumptions)
     extract = {"sha256": SHA256, "data_date": "2026-01-02T00:00:00+00:00"}
     network_paths.results.write_text(json.dumps({"extract": extract}), encoding="utf-8")
     workflow = Workflow(SimulationPaths(root / "simulation"), network_paths, assumptions)
-    workflow.study, workflow.places = create_study(), create_places()
+    workflow.stored_study, workflow.places = create_study(), create_places()
     workflow.network()
     workflow.simulate()
     workflow.summarise()

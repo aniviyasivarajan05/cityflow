@@ -101,7 +101,7 @@ See [data-pipeline.md](data-pipeline.md#traffic-analysis) for definitions and fo
 **Road network.** The endpoints under `/api/v1/network` read the roads stored by [`data_pipeline network`](road-network.md). They never contact OpenStreetMap.
 
 - The network belongs to `CITY_NAME`. If none is stored for this city, the endpoints return 503 with the message "The road network has not been loaded". This response is not cached.
-- `/segments/{segment_id}` returns direction, lanes, speed and bridge each with `source`, which is `mapped` or `assumed`. An assumed speed is not a legal limit.
+- `/segments/{segment_id}` returns direction, lanes, speed and bridge each with `source`, which is `mapped` or `assumed`. An assumed speed is not a legal limit. For lanes, `source` can also be `corrected` if the simulation uses another number than OpenStreetMap, and `mapped_lanes` then holds the number of the source.
 - `/roads` compares names and numbers without case, spaces and punctuation, so "mg road" finds "M.G. Road". Longer roads and names that start with the text come first.
 - `/tiles` returns Mapbox vector tiles made by PostGIS, with one layer named `roads`. Tiles outside the network are empty. Zoom levels go up to 16, and local and service roads are included from 12.
 - Summary and junctions are cached in Redis for `ANALYTICS_CACHE_SECONDS`. Tiles are kept by the browser for the same time. The map adds the `version` of the summary to their address, so a new network is not mixed with old tiles.
@@ -120,7 +120,7 @@ See [data-pipeline.md](data-pipeline.md#traffic-analysis) for definitions and fo
 - The list of slowest roads leaves out segments shorter than 30 m, on which single vehicles at a junction decide the speed.
 - `/segments/{segment_id}` returns mean and standard deviation between the repetitions. A segment in the study area without results has an empty list and a reason in `problem`. Other segments return 404.
 - Results belong to one version of the road network. After another network is loaded, the endpoints return 503 until the simulation has been repeated.
-- `/info`, `/roads` and `/network` are cached for `ANALYTICS_CACHE_SECONDS`. The behaviour without Redis is the same as for traffic analytics.
+- `/info`, `/roads` and `/network` are cached for `ANALYTICS_CACHE_SECONDS`. The key contains the identifier and the loading time of the results, so replaced results are never served from the cache. Every response names its `version`, and the page asks to load again if two versions meet. The behaviour without Redis is the same as for traffic analytics.
 
 **Digital Twin.** The endpoints under `/api/v1/digital-twin` manage scenarios with closed roads. They are the only ones that accept `POST`. See [digital-twin.md](digital-twin.md) for the rules, the states and the method.
 

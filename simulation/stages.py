@@ -2,7 +2,7 @@
 
 import hashlib
 import logging
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from functools import cached_property, partial
 
 import numpy as np
@@ -48,6 +48,7 @@ from simulation.network import (
     OsmWriter,
     RoadPoint,
     StudyArea,
+    StudySegment,
     convert,
     count_links,
     read_study_area,
@@ -72,6 +73,13 @@ from simulation.roadside import (
     get_places_paths,
     measure_crossing,
     read_places,
+)
+from simulation.roads import (
+    LaneCorrection,
+    UnclearLanes,
+    correct_lanes,
+    narrow_roads,
+    read_corrections,
 )
 from simulation.runner import (
     RunFolder,
@@ -107,11 +115,23 @@ class Workflow:
         return cls(SimulationPaths(), NetworkPaths(), read_assumptions())
 
     @cached_property
-    def study(self) -> StudyArea:
+    def stored_study(self) -> StudyArea:
+        """The roads as they are stored."""
         try:
             return read_study_area(self.network_paths, self.assumptions)
         except PipelineError as exc:
             raise SimulationError(str(exc)) from exc
+
+    @cached_property
+    def corrections(self) -> tuple[list[LaneCorrection], list[UnclearLanes]]:
+        corrections, unclear = read_corrections()
+        return (corrections if self.assumptions["network.lane_corrections"] else []), unclear
+
+    @cached_property
+    def study(self) -> StudyArea:
+        """The roads with corrected lanes and the assumptions for minor roads."""
+        study = correct_lanes(self.stored_study, self.corrections[0])
+        return narrow_roads(study, self.assumptions)
 
     @cached_property
     def matcher(self) -> Matcher:
@@ -161,6 +181,10 @@ class Workflow:
     @cached_property
     def version(self) -> str:
         """Identifies the roads, the assumptions and the program behind a result."""
+        return self.read_version()
+
+    def read_version(self) -> str:
+        """Reads the files again, which another process may have replaced."""
         parts = [
             self.paths.osm.read_bytes(),
             self.paths.types.read_bytes(),
@@ -194,7 +218,9 @@ class Workflow:
         writer = OsmWriter(self.study, by_segment, parking, self.assumptions.speed_factors)
         writer.write(self.paths.osm)
         width = self.assumptions["network.lane_width_m"]
-        write_types(self.paths.types, self.assumptions["demand.heavy_vehicle_classes"], width)
+        narrow = self.assumptions["network.narrow_roads"]["lane_width_m"]
+        heavy = self.assumptions["demand.heavy_vehicle_classes"]
+        write_types(self.paths.types, heavy, width, narrow)
         seconds = convert(
             self.paths.osm,
             self.paths.types,
@@ -229,6 +255,7 @@ class Workflow:
                 for access in ("open", "closed", "unclear")
             },
             "roadside": roadside,
+            "adjusted": self.describe_adjusted_roads(),
             "unusable_edges": len(network.edges) - len(towards & onwards),
             "guessed": {
                 "junctions": len(guessed),
@@ -247,6 +274,36 @@ class Workflow:
             matching["length_km"],
             100 * matching["matched_length_share"],
         )
+
+    def describe_adjusted_roads(self) -> dict:
+        """Roads that differ from the stored ones. The road network page shows the lanes."""
+        before = {segment.id: segment for segment in self.stored_study.segments}
+        changed = [(before[segment.id], segment) for segment in self.study.segments]
+        lengths = {
+            row.osm_way_id: sum(
+                new.length_m for _, new in changed if new.osm_way_id == row.osm_way_id
+            )
+            for row in (*self.corrections[0], *self.corrections[1])
+        }
+
+        def describe(rows: list) -> list[dict]:
+            return [
+                asdict(row) | {"length_m": round(lengths[row.osm_way_id], 1)}
+                for row in rows
+                if lengths[row.osm_way_id]
+            ]
+
+        def measure(chosen: list[StudySegment]) -> dict:
+            km = sum(segment.length_m for segment in chosen) / 1000
+            return {"segments": len(chosen), "length_km": round(km, 2)}
+
+        corrections, unclear = self.corrections
+        return {
+            "lanes": describe(corrections),
+            "unclear": describe(unclear),
+            "narrow": measure([new for _, new in changed if new.lane_width_m]),
+            "slower": measure([new for old, new in changed if new.speed_kmh < old.speed_kmh]),
+        }
 
     def describe_roadside(
         self, crossings: list[Crossing], writer: OsmWriter, found: dict[str, int]

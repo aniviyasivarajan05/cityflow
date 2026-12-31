@@ -218,3 +218,25 @@ test("names problems, assumptions, sources and licences", async () => {
     screen.getByText(/Identifier of the simulated roads and settings: abc123\./),
   ).toBeTruthy();
 });
+
+test("does not mix results from before and after a new simulation", async () => {
+  await renderPage();
+  replace("/network", (url) =>
+    Response.json({ ...createState(url.searchParams.get("time")!), version: "def456" }),
+  );
+  moveSlider(3);
+  expect(await screen.findByText("New results are available")).toBeTruthy();
+  expect(screen.queryByText("Road on the map")).toBeNull();
+
+  fetchMock.mockImplementation(respond);
+  replace("/info", () => Response.json({ ...info, version: "def456" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show the new results" }));
+  // The roads still belong to the earlier simulation.
+  await waitFor(() => expect(screen.getByText("New results are available")).toBeTruthy());
+
+  fetchMock.mockImplementation(async (url) =>
+    Response.json({ ...(await (await respond(url)).json()), version: "def456" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Show the new results" }));
+  expect(await screen.findByText("Road on the map")).toBeTruthy();
+});

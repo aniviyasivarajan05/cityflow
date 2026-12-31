@@ -4,7 +4,7 @@ CityFlow simulates a weekday in central Thrissur from 06:00 to 22:00 with [Eclip
 
 **The results are not measurements.** There are no traffic counts for the city, so the number of vehicles, their times and their routes are assumptions. The simulation shows how traffic could spread over the roads if the assumptions held. Some assumptions were adjusted to one speed survey from 2004, which is not a calibration. The results must not be used for travel decisions, traffic planning or safety assessments.
 
-The figures on this page belong to the roads and assumptions with the identifier `1b9a24d03d77`, to Eclipse SUMO 1.29.0 and to OpenStreetMap data from 31 December 2026.
+The figures on this page belong to the roads and assumptions with the identifier `9d0998462a8e`, to Eclipse SUMO 1.29.0 and to OpenStreetMap data from 31 December 2026.
 
 ## Commands
 
@@ -45,16 +45,53 @@ The `network` stage stops if traffic drives on the right, if Swaraj Round is not
 
 | Check | Result |
 | --- | --- |
-| Side of the road | Lanes are left of the middle on all 2,459 two-way edges that are long enough to tell |
+| Side of the road | Lanes are left of the middle on all 2,461 two-way edges that are long enough to tell |
 | Swaraj Round | Closed ring of 46 edges, clockwise. Crossings divide some roads into more edges |
 | Turn restrictions | 3 in the area, all respected |
 | Gates | 1 open, 4 unclear, 0 closed. As in the route planner, unclear gates can be passed, here without the extra time |
 | Permitted turns | 5,803 |
 | – missing at a stored junction | 0 |
-| – missing for turning round between carriageways | 26. The route planner permits some of these |
+| – missing for turning round between carriageways | 27. The route planner permits some of these |
 | – missing inside joined junctions | 13 |
 
 Vehicles turn round at dead ends only, like in the route planner. SUMO also keeps buses and trucks out of 25 tight turns.
+
+### Corrected lanes
+
+Thirteen one-way carriageways with 4.6 km carry `oneway=yes`, `lanes=4`, `lanes:forward=2` and `lanes:backward=2`. These tags contradict each other, because a one-way carriageway has no backward lanes. Each was compared with its opposite carriageway and the neighbouring sections. Eleven with 3.9 km are corrected to two lanes in [`road_corrections.toml`](../simulation/road_corrections.toml), which holds the evidence for each. The source data are unchanged.
+
+| Road | Ways | Length | Evidence |
+| --- | --- | --- | --- |
+| Ikkanda Varrier Road | 1016631875 and 1016631877 | 925 m | Each is the opposite carriageway of the other, 7.5 m apart behind a median. Both have the same four lanes |
+| Ikkanda Varrier Road | 1016631882 and 1016631883 | 336 m | The same, 10.6 m apart |
+| Ikkanda Warrier Road | 1016631878 and 1016631881 | 1,406 m | The same, 7.8 m apart |
+| Ikkanda Warrier Road | 1016631879 and 1016631880 | 707 m | The same, 6.7 m apart |
+| Thrissur-Shornur Road | 366429203 and 777468145 | 332 m | The same, 10 m apart |
+| TB Road | 1201843558 | 219 m | The opposite carriageway 1201843557 is 9.2 m away. The next section, 147395062, is two-way with the same four lanes |
+
+Two are unclear and keep four lanes:
+
+| Road | Way | Length | Why it is unclear |
+| --- | --- | --- | --- |
+| Kovilakam Padam Road | 24640033 | 343 m | The opposite carriageway has no mapped lanes, and the next section is one-way with the same contradictory tags |
+| Unnamed road south of Mathrubhumi Roundabout | 366116621 | 302 m | The opposite carriageway and the next section have no mapped lanes |
+
+The network stage stops if a corrected road is no longer mapped in this way. Crossings on corrected roads take less time, because the road is narrower.
+
+### Minor roads
+
+No road of the area has a mapped width. Two lanes of 3.5 m come from main roads and are too wide for minor roads. Where nothing is mapped, the simulation therefore uses the following values. All of them are assumptions:
+
+| Two-way roads | Width for both directions | Speed | Before |
+| --- | --- | --- | --- |
+| Minor through roads (`unclassified`), such as Paliyam Road, and larger roads whose name ends in "Lane", such as Mannath Lane and Kunnath Mana Lane: 38 segments with 2.8 km | 5.5 m, 2.75 m each way | 25 km/h | 7 m, 30 or 40 km/h |
+| Residential roads | 3.5 m, 1.75 m each way | 25 km/h | Unchanged |
+| Service roads and living streets | 3.5 m, 1.75 m each way | 15 km/h | Unchanged |
+
+- 5.5 m lies between one full lane and two. A bus of 2.5 m still fits into its half.
+- Each direction keeps a lane of its own, so vehicles that meet can always pass and never block each other.
+- 20 km/h on residential roads was tested and not used, see [Correction of the roads](#correction-of-the-roads).
+- Speeds are part of the simulation only. The route planner keeps the speeds of the [road network](road-network.md).
 
 ### Matching
 
@@ -77,7 +114,7 @@ OpenStreetMap holds no lane markings for the area and few lane counts. At 883 ju
 
 `guessed-junctions.csv` lists all of them with their position, roads and kind of guess.
 
-On roads shorter than 30 m every lane leads to every exit, because a vehicle cannot change lanes on such a short road and would otherwise be trapped. Lanes are 3.5 m wide, half of the carriageways of 7 to 8 m surveyed in Thrissur in 2004 (table 9-18 of the city report).
+On roads shorter than 30 m every lane leads to every exit, because a vehicle cannot change lanes on such a short road and would otherwise be trapped. Lanes are 3.5 m wide, half of the carriageways of 7 to 8 m surveyed in Thrissur in 2004 (table 9-18 of the city report), except on [minor roads](#minor-roads).
 
 Two-way roads with one lane in total get a narrow lane of 1.75 m for each direction. Opposite vehicles pass without slowing down, so these streets are faster than in reality.
 
@@ -129,26 +166,28 @@ Measured on a laptop with 8 cores (Ryzen 7 7840U) and up to 6 runs at the same t
 | | Time |
 | --- | --- |
 | Short test, six times 40 minutes of the peak | 2 minutes |
-| Estimate for all runs | 25 minutes |
+| Estimate for all runs | 24 minutes |
 | Reference run | 6 minutes |
-| Each of the five seeds, at the same time | 21 to 22 minutes |
-| Total with the test | 25 minutes |
+| Each of the five seeds, at the same time | 21 minutes |
+| Total with the test | 23 minutes |
 
 ### Problems
 
 SUMO vehicles can get stuck. After standing for five minutes a vehicle is moved on ("teleported"). Overlapping vehicles are counted and drive on. The numbers include the warm-up. The limits are the same as before, and no warning was switched off.
 
-| Seed | 101 | 102 | 103 | 104 | 105 | All | Before, all |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Vehicles requested, with 95 test cars | 91,355 | 91,355 | 91,355 | 91,355 | 91,355 | 456,775 | 456,300 |
-| Never entered | 2 | 0 | 2 | 2 | 2 | 8 | 8 |
-| Still driving at 22:00 | 156 | 155 | 163 | 148 | 156 | 778 | 751 |
-| Teleported | 114 | 91 | 81 | 76 | 100 | 462 | 837 |
-| Overlapping vehicles | 59 | 63 | 60 | 61 | 61 | 304 | 1,163 |
-| Emergency stops | 0 | 0 | 0 | 0 | 0 | 0 | 4,269 |
-| Gridlock, in minutes | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Seed | 101 | 102 | 103 | 104 | 105 | All | Earlier roads, all | First version, all |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Vehicles requested, with 95 test cars | 91,355 | 91,355 | 91,355 | 91,355 | 91,355 | 456,775 | 456,775 | 456,300 |
+| Never entered | 2 | 0 | 2 | 2 | 2 | 8 | 8 | 8 |
+| Still driving at 22:00 | 155 | 153 | 168 | 153 | 157 | 786 | 778 | 751 |
+| Teleported | 69 | 70 | 89 | 97 | 114 | 439 | 462 | 837 |
+| Overlapping vehicles | 74 | 83 | 57 | 62 | 80 | 356 | 304 | 1,163 |
+| Emergency stops | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 4,269 |
+| Gridlock, in minutes | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-**Causes before the changes**
+"Earlier roads" is the version before the [correction of the roads](#correction-of-the-roads), and "first version" the one without roadside activity.
+
+**Causes in the first version**
 
 | Problem | Where | Vehicles | Reason | Change |
 | --- | --- | --- | --- | --- |
@@ -160,16 +199,16 @@ SUMO vehicles can get stuck. After standing for five minutes a vehicle is moved 
 
 | Problem | Where | Vehicles | Reason |
 | --- | --- | --- | --- |
-| Teleports, 92 | Shornur Road with Punkunnam Railway Station Road (18), Museum Road with R C Bishop House Road (9), Swaraj Round with Shornur Road (7), Patturaikal Junction (7 and 6), R C Bishop House Road (6) | Two-wheelers 56, cars 21, autorickshaws 7, buses 6, trucks 3 | About half give way without a gap, half stand in a queue. The signals nearby and all lanes at these junctions are guessed |
-| Overlaps, 61 | Swaraj Round and its approaches (36), Museum Road with R C Bishop House Road (7) | Car and two-wheeler 19, two two-wheelers 16, bus and two-wheeler 5, autorickshaw and two-wheeler 5, truck and two-wheeler 4, others 12 | About three quarters happen on roads and not in junctions, half of those just before a crossing. They are mostly partial, by 0.3 m sideways (median). Steps of half a second instead of one did not reduce them, and only a fifth happen while people cross. The exact cause is open |
+| Teleports, 88 | Shornur Road with Punkunnam Railway Station Road (17), Swaraj Round with Shornur Road (12), Patturaikal Junction (9, 5 and 4), Museum Road with R C Bishop House Road (7), R C Bishop House Road (4) | Two-wheelers 55, cars 19, autorickshaws 8, buses 3, trucks 2 | About half give way without a gap, half stand in a queue. The signals nearby and all lanes at these junctions are guessed |
+| Overlaps, 71 | Swaraj Round and its approaches (50), Museum Road with R C Bishop House Road (4) | Car and two-wheeler 26, two two-wheelers 17, autorickshaw and two-wheeler 7, two cars 5, bus and two-wheeler 4, others 13 | About four fifths happen on roads and not in junctions. A closer look at the earlier roads showed mostly partial overlaps, by 0.3 m sideways (median). Steps of half a second instead of one did not reduce them there, and only a fifth happened while people cross. The exact cause is open |
 
 - The number of emergency stops fell because of the network, not because of slower traffic: they disappear in the trial `network-only`.
-- In the short evening trials, teleports did not fall (10 ± 12 before, 13 ± 8 now, with 2 and 3 seeds). The improvement shows over the whole day.
+- In the short evening trials, teleports did not fall (10 ± 12 in the first version, 13 ± 8 with roadside activity and 7 ± 6 on the corrected roads, with 2, 3 and 3 seeds). The improvement on the first version shows over the whole day.
 - About 0.1% of the vehicles are teleported. The delay is therefore too low for them and too high for those behind them.
 - Overlaps are errors of the model and say nothing about road safety.
 - The vehicles that never entered were due in the last second before 22:00. None waited for space.
 - Gridlock means that at least half of 100 or more vehicles stand. It did not occur.
-- Every road that can be reached had traffic in the average of the seeds. 469 of 1,712 segments never have enough vehicles for a speed, 381 of 1,716 before.
+- Every road that can be reached had traffic in the average of the seeds. 460 of 1,712 segments never have enough vehicles for a speed.
 
 `warnings.csv` in `results/` lists all warnings by junction, reason and vehicle type.
 
@@ -179,15 +218,49 @@ The slowest 15 minutes of each period, as mean ± standard deviation between the
 
 | Start | Average speed | Vehicles on the roads | Standing | Congested length |
 | --- | --- | --- | --- | --- |
-| 09:45 | 27.1 ± 0.7 km/h | 718 ± 11 | 108 ± 16 | 9.3 ± 0.7% |
-| 13:00 | 31.8 ± 1.1 km/h | 361 ± 8 | 25 ± 10 | 6.1 ± 0.8% |
-| 17:30 | 28.2 ± 1.5 km/h | 628 ± 33 | 82 ± 28 | 8.5 ± 0.4% |
+| 09:45 | 26.7 ± 0.9 km/h | 739 ± 45 | 104 ± 14 | 9.5 ± 1.3% |
+| 14:45 | 31.4 ± 0.8 km/h | 359 ± 7 | 26 ± 7 | 6.8 ± 0.3% |
+| 17:15 | 27.8 ± 1.1 km/h | 648 ± 13 | 83 ± 20 | 8.7 ± 0.3% |
 
 The spread covers chance within the model only. The error from wrong assumptions is not known and can be much larger.
 
-### Before and after
+### Correction of the roads
 
-Same demand, same five seeds. The earlier version had no roadside activity.
+Before and after the [corrected lanes](#corrected-lanes) and the assumptions for [minor roads](#minor-roads). Same demand and same five seeds:
+
+| Normal weekday | Before | After |
+| --- | --- | --- |
+| Identifier | `1b9a24d03d77` | `9d0998462a8e` |
+| Test cars on Swaraj Round, 09:00 to 11:00 | 19.3 ± 0.8 km/h | 18.4 ± 0.9 km/h |
+| Test cars on Swaraj Round, 13:00 to 15:00 | 24.8 ± 1.3 km/h | 23.7 ± 1.6 km/h |
+| Test cars on Swaraj Round, 17:00 to 19:00 | 21.0 ± 1.1 km/h | 19.5 ± 0.9 km/h |
+| Swaraj Round, all traffic, morning / midday / evening | 18.0 / 24.0 / 19.3 km/h | 17.6 / 22.9 / 18.6 km/h |
+| Busiest segment of the ring, morning / midday / evening | 1,298 / 1,006 / 1,324 vehicles/h | 1,356 / 1,066 / 1,403 vehicles/h |
+| Whole area, slowest 15 minutes, morning / midday / evening | 27.1 / 31.8 / 28.2 km/h | 26.7 / 31.4 / 27.8 km/h |
+| Teleported, all seeds | 462 | 439 |
+| Overlapping vehicles, all seeds | 304 | 356 |
+| Still driving at 22:00, all seeds | 778 | 786 |
+| Never entered, all seeds | 8 | 8 |
+| Emergency stops and gridlock | 0 | 0 |
+
+- **The main conclusions hold.** Both peaks stay within the [plausible range](#comparison-with-the-survey-of-2004), midday stays above the off-peak value, and the simulation remains stable.
+- **The ring is slightly busier and slower.** It carries 4 to 6% more vehicles and test cars are 1.0 to 1.5 km/h slower, because slower minor roads attract fewer drivers. Most of these changes in speed are about as large as the spread between seeds.
+- **Overlapping vehicles rose by 17%.** Most are on Swaraj Round, which has more traffic. They remain an open weakness of the model.
+
+The change was first tested on the evening peak with three seeds:
+
+| Trial | Setting | Test cars, km/h | Ring, all traffic, km/h | Vehicles/h on the ring | Whole area, km/h | Standing | Still driving at 18:00 | Teleported | Overlaps |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `roads-before` | Mapped lanes and earlier widths and speeds | 20.4 ± 1.3 | 18.8 ± 1.0 | 1,359 | 28.5 ± 0.3 | 74 ± 5 | 762 ± 70 | 13 ± 8 | 10 ± 5 |
+| `roads-lanes` | Corrected lanes only | 19.8 ± 1.5 | 18.2 ± 0.7 | 1,367 | 28.4 ± 0.3 | 74 ± 6 | 729 ± 77 | 11 ± 7 | 6 ± 5 |
+| `roads-corrected` | **Corrected lanes and minor roads, chosen** | 19.9 ± 1.0 | 18.2 ± 0.2 | 1,445 | 28.4 ± 0.2 | 70 ± 1 | 710 ± 40 | 7 ± 6 | 10 ± 4 |
+| `roads-slow-residential` | Also 20 instead of 25 km/h on residential roads | 17.8 ± 2.3 | 16.8 ± 0.2 | 1,477 | 26.0 ± 0.6 | 104 ± 13 | 806 ± 47 | 30 ± 14 | 16 ± 3 |
+
+`roads-before` gives exactly the results of `demand-base` before the change. No calibration was needed, because the speed stayed within the plausible range. 20 km/h on residential roads was the first choice and is within the range too. It was dropped after the test, because no source supports the value and it had the largest effect of all changes, with four times as many teleports.
+
+### Effect of the roadside activity
+
+Same demand, same five seeds, both on the roads before their correction. The first version had no roadside activity.
 
 | | Before | After |
 | --- | --- | --- |
@@ -223,11 +296,11 @@ For the same definition, a test car starts a lap of Swaraj Round every 10 minute
 
 | Journey speed | Survey 2004 | Simulated | Laps |
 | --- | --- | --- | --- |
-| Morning peak, 09:00 to 11:00 | 14.5 km/h for "peak hour" | 19.3 ± 0.8 km/h | 60 |
-| Evening peak, 17:00 to 19:00 | 14.5 km/h for "peak hour" | 21.0 ± 1.1 km/h | 60 |
-| Midday, 13:00 to 15:00 | 21.4 km/h for "off-peak hour" | 24.8 ± 1.3 km/h | 60 |
+| Morning peak, 09:00 to 11:00 | 14.5 km/h for "peak hour" | 18.4 ± 0.9 km/h | 60 |
+| Evening peak, 17:00 to 19:00 | 14.5 km/h for "peak hour" | 19.5 ± 0.9 km/h | 60 |
+| Midday, 13:00 to 15:00 | 21.4 km/h for "off-peak hour" | 23.7 ± 1.6 km/h | 60 |
 
-**Plausible range.** 14.5 to 21.4 km/h, the two values of the survey, is used as the range for the simulated peak. It is a rough guide only. The survey is more than 20 years old, and traffic, parking rules and the road surface may have changed in both directions. The upper part of the range fits better than the lower one, because the simulation has far less traffic: about 1,300 vehicles an hour on the busiest segment, against 5,919 passenger car units (PCU) an hour given for 2004. That value was not counted. It was projected from 2000 and is 10% of the daily traffic. With the 1.41 to 1.69 PCU per vehicle of two junctions counted in 2004, it is roughly 3,500 to 4,200 vehicles, so the simulation has about a third of it. The [Digital Twin](digital-twin.md#demand-levels) offers a second demand level with more traffic in the centre. Midday is above the off-peak value.
+**Plausible range.** 14.5 to 21.4 km/h, the two values of the survey, is used as the range for the simulated peak. It is a rough guide only. The survey is more than 20 years old, and traffic, parking rules and the road surface may have changed in both directions. The upper part of the range fits better than the lower one, because the simulation has far less traffic: about 1,400 vehicles an hour on the busiest segment, against 5,919 passenger car units (PCU) an hour given for 2004. That value was not counted. It was projected from 2000 and is 10% of the daily traffic. With the 1.41 to 1.69 PCU per vehicle of two junctions counted in 2004, it is roughly 3,500 to 4,200 vehicles, so the simulation has about a third of it. The [Digital Twin](digital-twin.md#demand-levels) offers a second demand level with more traffic in the centre. Midday is above the off-peak value.
 
 **This is not a validation.** The survey was used to choose the settings, so agreement with it proves nothing. No second value was found to test the result.
 
@@ -249,7 +322,7 @@ No published dwell time of buses in Kerala was found, so it is assumed.
 
 ### Adjustment
 
-Settings were compared on short runs from 17:00 to 18:00 with a warm-up of 20 minutes. [`trials.toml`](../simulation/trials.toml) holds every setting that was tried, and `data/simulation/trials/results.json` the results. "Groups" are groups of people per hour at each central crossing. The first trials with all causes use 40 groups, crossings every 150 m and three times the attraction of the shopping streets. Speeds are in km/h, and the last three columns count problems per run.
+Settings were compared on short runs from 17:00 to 18:00 with a warm-up of 20 minutes. [`trials.toml`](../simulation/trials.toml) holds every setting that was tried, and `data/simulation/trials/results.json` the results. "Groups" are groups of people per hour at each central crossing. The first trials with all causes use 40 groups, crossings every 150 m and three times the attraction of the shopping streets. Speeds are in km/h, and the last three columns count problems per run. All trials in this table and the next used the roads before their [correction](#correction-of-the-roads). The three `demand` trials start from the chosen values, so repeating them now gives other results.
 
 | Trial | Setting | Seeds | Test cars | Ring, all traffic | Vehicles/h on the ring | Teleported | Overlaps | Emergency stops |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -328,6 +401,8 @@ Each value is calculated for every seed first. PostgreSQL holds the mean and the
 
 The results belong to one road network. After another one is loaded, the API returns 503 until the simulation has been repeated.
 
+New results replace the old ones in one transaction, together with the settings of the Digital Twin. If a run stops before that, the pages keep showing the complete earlier results. Afterwards, scenarios of the earlier roads are marked as outdated. `load` refuses results that do not belong to the present roads and assumptions.
+
 ## Limitations
 
 - The simulation is not validated. One speed survey from 2004 was used for adjustment, and there are no counts, newer travel times or signal timings.
@@ -338,7 +413,8 @@ The results belong to one road network. After another one is loaded, the API ret
 - Road works, weather, events and police control are missing.
 - Traffic that would drive around the area is not modelled, and routes outside it are unknown.
 - Most lane counts and speeds are assumptions of the [road network](road-network.md).
-- On 13 one-way carriageways (4.6 km) with four mapped lanes, the tags split them into two for each direction. All four are used in the one permitted direction, so these roads may have too many lanes. Ikkanda Varrier Road and part of Shornur Road are among them.
+- Eleven one-way carriageways have [corrected lanes](#corrected-lanes). Two more with 0.6 km keep four lanes, which may be too many. Other one-way roads with four mapped lanes and no split by direction were not judged, among them another part of Thrissur-Shornur Road.
+- Widths and speeds of [minor roads](#minor-roads) are assumptions. No survey of them was found.
 - Drivers keep to lanes more than in real mixed traffic, and vehicles in opposite directions never hinder each other.
 - One weekday is simulated. Weekends, holidays and festivals differ.
 

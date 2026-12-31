@@ -37,7 +37,7 @@ const formatLength = (metres: number) =>
   metres < 1000 ? `${Math.round(metres)} m` : `${formatNumber(metres / 1000)} km`;
 
 function Details({ segment }: { segment: SegmentDetails }) {
-  const { oneway, lanes, speed_kmh, bridge, start, end } = segment;
+  const { oneway, lanes, mapped_lanes, speed_kmh, bridge, start, end } = segment;
   return (
     <>
       <div className="px-4 py-3">
@@ -55,6 +55,15 @@ function Details({ segment }: { segment: SegmentDetails }) {
         <Row label={oneway.value ? "Lanes" : "Lanes, both directions"} source={lanes.source}>
           {lanes.value}
         </Row>
+        {mapped_lanes !== null && (
+          <div className="px-4 pb-2 text-xs text-ink-muted">
+            <dt className="sr-only">Reason for the correction</dt>
+            <dd>
+              OpenStreetMap has {mapped_lanes} lanes here, which count both directions of the
+              road. The other direction is a road of its own on the map.
+            </dd>
+          </div>
+        )}
         <Row
           label={speed_kmh.source === "mapped" ? "Speed limit" : "Speed, not a legal limit"}
           source={speed_kmh.source}

@@ -8,7 +8,7 @@ function describeState({ state, progress, cancel_requested, outdated }: Scenario
   if (state === "running") {
     return cancel_requested ? "Stopping" : `Running, ${formatPercent(Math.round(progress * 100) / 100)}`;
   }
-  return state === "finished" && outdated ? "Finished, older settings" : STATE_LABELS[state];
+  return state === "finished" && outdated ? "Outdated" : STATE_LABELS[state];
 }
 
 interface ScenarioListProps {

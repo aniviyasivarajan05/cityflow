@@ -52,6 +52,7 @@ from simulation.scenarios import (
     read_settings,
 )
 from simulation.stages import Workflow
+from simulation.storage import load_results
 from simulation.sumo import get_version, run_program
 from simulation.twin_storage import COLUMNS, ScenarioStore
 from simulation.worker import LOCK_NUMBER, QUEUE_KEY, RUNS_SHARE, WORKER_KEY, Job, Worker
@@ -678,6 +679,55 @@ def test_a_queued_scenario_is_finished_and_stored(
         rows = connection.execute(text("SELECT * FROM simulation.scenario_segments")).all()
     assert len(rows) == 1
     assert worker.work_once(0) is False
+
+
+def test_a_new_result_replaces_the_one_of_earlier_roads(
+    store: ScenarioStore, runner: ScenarioRunner, make_worker: Callable[..., Worker]
+) -> None:
+    earlier = add(store, "older")
+    store.execute(
+        "UPDATE simulation.scenarios SET state = 'finished', results = '{}' WHERE id = %(id)s",
+        {"id": earlier},
+    )
+    other = add(store, "older", closures=[asdict(Closure(2002))])
+    number = add(store, runner.version)
+    count = "SELECT id::text FROM simulation.scenarios ORDER BY created_at, id"
+
+    def fail(*arguments: Any) -> tuple:
+        raise SimulationError("SUMO stopped")
+
+    # Without a new result, the earlier one stays and is marked as outdated by its version.
+    failed = add(store, runner.version, window_end=SCENARIO.window_end + 15)
+    make_worker(fail).handle(failed)
+    assert {row[0] for row in store.execute(count)} == {earlier, other, number, failed}
+    make_worker().handle(number)
+    assert {row[0] for row in store.execute(count)} == {other, number, failed}
+
+
+def test_replaced_roads_stop_the_worker_from_mixing_results(
+    store: ScenarioStore,
+    runner: ScenarioRunner,
+    make_worker: Callable[..., Worker],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    number = add(store, runner.version)
+    monkeypatch.setattr(type(runner.workflow), "read_version", lambda self: "replaced")
+    make_worker(lambda *arguments: pytest.fail("must not run")).handle(number)
+    state, error = read(store, number, "state", "error")
+    assert state == "failed"
+    assert "Restart the worker" in error
+
+
+def test_the_digital_twin_needs_the_weekday_with_the_same_roads(
+    store: ScenarioStore, runner: ScenarioRunner
+) -> None:
+    with pytest.raises(SimulationError, match="simulation run"):
+        store.check_weekday(runner)
+    load_results(runner.workflow.paths, store.engine)
+    store.check_weekday(runner)
+    store.execute("UPDATE simulation.runs SET version = 'older'")
+    with pytest.raises(SimulationError, match="other roads"):
+        store.check_weekday(runner)
 
 
 def test_an_error_is_stored_and_the_worker_goes_on(

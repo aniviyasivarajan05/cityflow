@@ -113,6 +113,8 @@ Mappers rarely record the usual case, so a low share for direction and bridge do
 
 **Assumed lanes** count both directions together. One-way motorways, trunk and primary roads have 2 lanes and other one-way roads 1. Two-way residential roads, living streets, service roads, roads of unknown class and link roads have 1, all others 2.
 
+**Corrected lanes.** Eleven one-way carriageways in the centre of Thrissur have four mapped lanes that count both directions of the road. The stored network keeps the mapped number. The [simulation](simulation.md#corrected-lanes) uses two, and the Road Network page shows two lanes marked as `corrected`, with the mapped number below. The page reads the corrections from the stored simulation, so they appear once it has been loaded. The route planner does not use lanes.
+
 **Free-flow time** is the length divided by the mapped or assumed speed. It leaves out signals, turns and other traffic.
 
 ## Checks

@@ -81,7 +81,11 @@ class UnknownTimeError(Exception):
 async def open_run(
     pool: asyncpg.Pool, city: str
 ) -> AsyncIterator[tuple[asyncpg.Connection, asyncpg.Record]]:
-    async with open_connection(pool, "Simulated roads") as connection:
+    # All queries see the same results, even if they are replaced in the meantime.
+    async with (
+        open_connection(pool, "Simulated roads") as connection,
+        connection.transaction(isolation="repeatable_read", readonly=True),
+    ):
         try:
             run = await connection.fetchrow(RUN_QUERY, city)
         except (asyncpg.UndefinedTableError, asyncpg.InvalidSchemaNameError):
@@ -89,6 +93,12 @@ async def open_run(
         if run is None:
             raise ServiceUnavailableError(NOT_LOADED)
         yield connection, run
+
+
+async def find_version(pool: asyncpg.Pool, settings: Settings) -> str:
+    """Changes whenever the stored results are replaced."""
+    async with open_run(pool, settings.city_name) as (_, run):
+        return f"{run['version']}-{run['loaded_at'].timestamp():.0f}"
 
 
 def format_minute(minute: int) -> str:
@@ -204,6 +214,7 @@ async def read_network(pool: asyncpg.Pool, settings: Settings, time: str) -> Net
     listed = [row for row in judged if row["length_m"] >= SHORTEST_LISTED_M]
     listed.sort(key=lambda row: (row["speed_ratio"], row["segment_id"]))
     return NetworkState(
+        version=run["version"],
         time=format_minute(minute),
         until=format_minute(minute + run["interval_minutes"]),
         summary=read_area(area),
@@ -248,6 +259,7 @@ async def read_segment(
         )
 
     return SegmentDay(
+        version=run["version"],
         id=segment["id"],
         name=segment["name"],
         road_class=segment["road_class"],

@@ -15,6 +15,9 @@
 "routes.main_road_preference" = 0.0
 "vehicles.impatience_seconds" = 180
 "vehicles.junctions" = { jmTimegapMinor = 1.0 }
+"network.lane_corrections" = false
+"network.narrow_roads" = { classes = [], name_ending = "" }
+"network.minor_road_speeds_kmh" = { narrow = 30, residential = 25 }
 
 [[trial]]
 name = "earlier"
@@ -353,3 +356,37 @@ description = "20% more trips"
 seeds = [101, 102, 103]
 [trial.change]
 "demand.daily_trips" = 108000
+
+[[trial]]
+name = "roads-before"
+group = "roads"
+description = "Chosen values with the mapped lanes and the earlier widths and speeds"
+seeds = [101, 102, 103]
+[trial.change]
+"network.lane_corrections" = false
+"network.narrow_roads" = { classes = [], name_ending = "" }
+"network.minor_road_speeds_kmh" = { narrow = 30, residential = 25 }
+
+[[trial]]
+name = "roads-lanes"
+group = "roads"
+description = "Corrected lanes on eleven carriageways only"
+seeds = [101, 102, 103]
+[trial.change]
+"network.narrow_roads" = { classes = [], name_ending = "" }
+"network.minor_road_speeds_kmh" = { narrow = 30, residential = 25 }
+
+[[trial]]
+name = "roads-slow-residential"
+group = "roads"
+description = "Corrected lanes, narrower minor roads, and 20 km/h on residential roads"
+seeds = [101, 102, 103]
+[trial.change]
+"network.minor_road_speeds_kmh" = { residential = 20 }
+
+[[trial]]
+name = "roads-corrected"
+group = "roads"
+description = "Chosen values with corrected lanes and narrower, slower minor roads"
+seeds = [101, 102, 103]
+[trial.change]

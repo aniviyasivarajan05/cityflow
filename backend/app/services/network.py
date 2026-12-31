@@ -50,6 +50,14 @@ JOIN network.junctions a ON a.network_id = s.network_id AND a.id = s.start_id
 JOIN network.junctions b ON b.network_id = s.network_id AND b.id = s.end_id
 WHERE s.network_id = $1 AND s.id = $2
 """
+# Lanes that the simulation of the city centre corrects, for the same roads only
+CORRECTION_QUERY = """
+SELECT (item ->> 'corrected')::integer
+FROM simulation.runs r
+JOIN network.networks n ON n.id = r.network_id AND n.sha256 = r.network_sha256,
+    jsonb_array_elements(r.results #> '{network,adjusted,lanes}') item
+WHERE n.id = $1 AND (item ->> 'osm_way_id')::bigint = $2
+"""
 JUNCTIONS_QUERY = """
 SELECT *, ST_Y(location) AS latitude, ST_X(location) AS longitude
 FROM network.junctions
@@ -153,13 +161,23 @@ def read_end(row: asyncpg.Record, end: str) -> SegmentEnd:
     )
 
 
+async def find_corrected_lanes(
+    connection: asyncpg.Connection, network_id: int, way: int
+) -> int | None:
+    try:
+        return await connection.fetchval(CORRECTION_QUERY, network_id, way)
+    except (asyncpg.UndefinedTableError, asyncpg.InvalidSchemaNameError):
+        return None
+
+
 async def read_segment(
     pool: asyncpg.Pool, settings: Settings, segment_id: int
 ) -> SegmentDetails:
     async with open_network(pool, settings.city_name) as (connection, network):
         row = await connection.fetchrow(SEGMENT_QUERY, network.id, segment_id)
-    if row is None:
-        raise SegmentNotFoundError(segment_id)
+        if row is None:
+            raise SegmentNotFoundError(segment_id)
+        corrected = await find_corrected_lanes(connection, network.id, row["osm_way_id"])
 
     def get_source(name: str) -> str:
         return "assumed" if row[f"{name}_assumed"] else "mapped"
@@ -171,7 +189,12 @@ async def read_segment(
         osm_way_id=row["osm_way_id"],
         osm_url=OSM_WAY_URL.format(row["osm_way_id"]),
         oneway=SourcedBool(value=row["oneway"], source=get_source("oneway")),
-        lanes=SourcedNumber(value=row["lanes"], source=get_source("lanes")),
+        lanes=(
+            SourcedNumber(value=row["lanes"], source=get_source("lanes"))
+            if corrected is None
+            else SourcedNumber(value=corrected, source="corrected")
+        ),
+        mapped_lanes=None if corrected is None else row["lanes"],
         speed_kmh=SourcedNumber(value=speed, source=get_source("speed")),
         bridge=SourcedBool(value=row["bridge"], source=get_source("bridge")),
         length_m=row["length_m"],

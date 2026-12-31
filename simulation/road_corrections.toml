@@ -1,0 +1,108 @@
+# Corrections of the mapped roads for the simulation. The source data stay unchanged.
+#
+# Some one-way carriageways carry `lanes=4`, `lanes:forward=2` and `lanes:backward=2`. A
+# one-way carriageway has no backward lanes, so the four lanes may count both directions of
+# the road. A carriageway is corrected only if its opposite carriageway or a neighbouring
+# section confirms this. The simulation stops if the mapped values no longer match `mapped`.
+
+[[lanes]]
+osm_way_id = 1016631875
+name = "Ikkanda Varrier Road"
+mapped = 4
+corrected = 2
+opposite_way_id = 1016631877
+evidence = "The opposite carriageway is mapped separately about 8 m away, behind a median, and carries the same four lanes split into two for each direction"
+
+[[lanes]]
+osm_way_id = 1016631877
+name = "Ikkanda Varrier Road"
+mapped = 4
+corrected = 2
+opposite_way_id = 1016631875
+evidence = "The opposite carriageway is mapped separately about 8 m away, behind a median, and carries the same four lanes split into two for each direction"
+
+[[lanes]]
+osm_way_id = 1016631882
+name = "Ikkanda Varrier Road"
+mapped = 4
+corrected = 2
+opposite_way_id = 1016631883
+evidence = "The opposite carriageway is mapped separately about 11 m away, behind a median, and carries the same four lanes split into two for each direction"
+
+[[lanes]]
+osm_way_id = 1016631883
+name = "Ikkanda Varrier Road"
+mapped = 4
+corrected = 2
+opposite_way_id = 1016631882
+evidence = "The opposite carriageway is mapped separately about 11 m away, behind a median, and carries the same four lanes split into two for each direction"
+
+[[lanes]]
+osm_way_id = 1016631878
+name = "Ikkanda Warrier Road"
+mapped = 4
+corrected = 2
+opposite_way_id = 1016631881
+evidence = "The opposite carriageway is mapped separately about 8 m away, behind a median, and carries the same four lanes split into two for each direction"
+
+[[lanes]]
+osm_way_id = 1016631881
+name = "Ikkanda Warrier Road"
+mapped = 4
+corrected = 2
+opposite_way_id = 1016631878
+evidence = "The opposite carriageway is mapped separately about 8 m away, behind a median, and carries the same four lanes split into two for each direction"
+
+[[lanes]]
+osm_way_id = 1016631879
+name = "Ikkanda Warrier Road"
+mapped = 4
+corrected = 2
+opposite_way_id = 1016631880
+evidence = "The opposite carriageway is mapped separately about 7 m away, behind a median, and carries the same four lanes split into two for each direction"
+
+[[lanes]]
+osm_way_id = 1016631880
+name = "Ikkanda Warrier Road"
+mapped = 4
+corrected = 2
+opposite_way_id = 1016631879
+evidence = "The opposite carriageway is mapped separately about 7 m away, behind a median, and carries the same four lanes split into two for each direction"
+
+[[lanes]]
+osm_way_id = 366429203
+name = "Thrissur-Shornur Road"
+mapped = 4
+corrected = 2
+opposite_way_id = 777468145
+evidence = "The opposite carriageway is mapped separately about 10 m away, behind a median, and carries the same four lanes split into two for each direction"
+
+[[lanes]]
+osm_way_id = 777468145
+name = "Thrissur-Shornur Road"
+mapped = 4
+corrected = 2
+opposite_way_id = 366429203
+evidence = "The opposite carriageway is mapped separately about 10 m away, behind a median, and carries the same four lanes split into two for each direction"
+
+[[lanes]]
+osm_way_id = 1201843558
+name = "TB Road"
+mapped = 4
+corrected = 2
+opposite_way_id = 1201843557
+evidence = "The opposite carriageway is mapped separately about 9 m away. The next section of the road (way 147395062) is two-way and has the same four lanes split into two for each direction"
+
+# The same tags without a confirmation. The mapped number is kept.
+
+[[unclear]]
+osm_way_id = 24640033
+name = "Kovilakam Padam Road"
+mapped = 4
+reason = "The opposite carriageway (way 813107082) has no mapped lanes, and the next section (way 761166504) is one-way with the same contradictory tags"
+
+[[unclear]]
+osm_way_id = 366116621
+name = "Unnamed road south of Mathrubhumi Roundabout"
+mapped = 4
+reason = "The opposite carriageway (way 1291318436) and the next section (way 241740215) have no mapped lanes"

@@ -12,6 +12,7 @@ from sqlalchemy import Engine
 
 from data_pipeline.storage.postgres import copy_table, create_database_engine, open_transaction
 from simulation.closures import ScenarioRunner
+from simulation.errors import SimulationError
 from simulation.scenarios import (
     Scenario,
     check_scenario,
@@ -19,7 +20,7 @@ from simulation.scenarios import (
     list_examples,
 )
 from simulation.state import read_json
-from simulation.storage import find_network
+from simulation.storage import FIND_VERSION, find_network
 from simulation.sumo import get_version
 
 SAVE_SETTINGS = """
@@ -82,6 +83,14 @@ UPDATE simulation.scenarios SET state = 'finished', finished_at = now(), progres
     step = NULL, seconds = %(seconds)s, baseline_reused = %(reused)s, results = %(results)s
 WHERE id = %(id)s AND state = 'running' AND NOT cancel_requested
 """
+# The new result takes the place of the same scenario with earlier roads or settings.
+REMOVE_EARLIER = """
+DELETE FROM simulation.scenarios o USING simulation.scenarios n
+WHERE n.id = %(id)s AND o.network_id = n.network_id AND o.version <> n.version
+    AND (o.closures, o.closure_start, o.closure_end, o.window_start, o.window_end, o.level)
+    = (n.closures, n.closure_start, n.closure_end, n.window_start, n.window_end, n.level)
+    AND o.state NOT IN ('queued', 'running')
+"""
 END = """
 UPDATE simulation.scenarios SET state = %(state)s, error = %(error)s, finished_at = now(),
     step = NULL
@@ -103,6 +112,15 @@ class ScenarioStore:
         with self.engine.begin() as connection, connection.connection.cursor() as cursor:
             cursor.execute(statement, values)
             return cursor.fetchall() if cursor.description else [(cursor.rowcount,)]
+
+    def check_weekday(self, runner: ScenarioRunner) -> None:
+        """Stop unless the City Traffic page shows the same roads and assumptions."""
+        rows = self.execute(FIND_VERSION, {"sha256": get_sha256(runner)})
+        if not rows or rows[0][0] != runner.workflow.version:
+            raise SimulationError(
+                "The stored weekday belongs to other roads or assumptions. Repeat it with "
+                "`python -m simulation run` first"
+            )
 
     def save_settings(self, runner: ScenarioRunner) -> int:
         """Store what the API needs to check a scenario. Returns the number of changed rows."""
@@ -173,6 +191,7 @@ class ScenarioStore:
             if not cursor.rowcount:
                 return False
             save_segments(cursor, number, segments)
+            cursor.execute(REMOVE_EARLIER, {"id": number})
             return True
 
     def end(self, number: str, state: str, error: str | None = None) -> None:

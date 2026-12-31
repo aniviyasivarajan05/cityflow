@@ -8,6 +8,7 @@ import { useTimeZone } from "@/components/city-provider";
 import { ExternalLink } from "@/components/external-link";
 import { Panel } from "@/components/panel";
 import { Loading, Skeleton, Unavailable } from "@/components/request-state";
+import { ReplacedResults } from "@/components/traffic/replaced-results";
 import { SimulatedLabel } from "@/components/traffic/simulated-label";
 import { ScenarioForm } from "@/components/twin/scenario-form";
 import { ScenarioTable } from "@/components/twin/scenario-list";
@@ -213,7 +214,15 @@ function Results({ scenario, details, info, roads, hours, onShow }: ResultsProps
   );
 }
 
-function Explorer({ info, roads, reloadInfo }: { info: TwinInfo; roads: TwinRoad[]; reloadInfo: () => void }) {
+interface ExplorerProps {
+  info: TwinInfo;
+  roads: TwinRoad[];
+  reloadInfo: () => void;
+  /** Loads the settings and the roads again after they were replaced. */
+  onReload: () => void;
+}
+
+function Explorer({ info, roads, reloadInfo, onReload }: ExplorerProps) {
   const [refreshMs, setRefreshMs] = useState(IDLE_REFRESH_MS);
   const list = useRequest(getScenarios, refreshMs);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -231,11 +240,12 @@ function Explorer({ info, roads, reloadInfo }: { info: TwinInfo; roads: TwinRoad
   const wantedMs = scenarios.some(isActive) ? ACTIVE_REFRESH_MS : IDLE_REFRESH_MS;
   if (data && wantedMs !== refreshMs) setRefreshMs(wantedMs);
   const worker = data?.worker.state ?? null;
-  // Shows a run in progress or a result at first, so the page is not empty.
+  // Shows a run in progress or a result at first, so the page is not empty. Outdated results
+  // appear only on request.
   const scenario =
     scenarios.find(({ id }) => id === chosen) ??
     scenarios.find(({ state }) => state === "running") ??
-    scenarios.find(({ state }) => state === "finished") ??
+    scenarios.find(({ state, outdated }) => state === "finished" && !outdated) ??
     null;
   const details = useQuery(
     scenario ? `${scenario.id}:${scenario.state}` : null,
@@ -323,6 +333,9 @@ function Explorer({ info, roads, reloadInfo }: { info: TwinInfo; roads: TwinRoad
     list.refresh();
   }
 
+  // The roads or the settings were replaced since the page was opened.
+  if (data && data.version !== info.version) return <ReplacedResults onReload={onReload} />;
+
   const active = scenario !== null && scenario.state !== "finished";
   const mapClosures = shownView === "edit" ? closures : (scenario?.closures ?? NO_CLOSURES);
   return (
@@ -379,8 +392,12 @@ function Explorer({ info, roads, reloadInfo }: { info: TwinInfo; roads: TwinRoad
                   />
                 ) : (
                   <p className="px-4 pt-1 pb-3 text-xs text-ink-muted">
-                    {scenario.outdated &&
-                      "This result belongs to earlier roads or assumptions. "}
+                    {scenario.outdated && (
+                      <strong className="block text-sm text-warning">
+                        Outdated. This result belongs to earlier roads or assumptions and must
+                        not be compared with the other results.
+                      </strong>
+                    )}
                     {results &&
                       results.isolated.segments.length > 0 &&
                       `The closure cuts off ${results.isolated.segments.length} other road segments with ${(results.isolated.length_m / 1000).toFixed(1)} km.`}
@@ -498,6 +515,10 @@ function SourceFooter({ info }: { info: TwinInfo }) {
 function Content() {
   const info = useQuery("info", getTwinInfo);
   const roads = useQuery("roads", getTwinRoads);
+  function reload() {
+    info.retry();
+    roads.retry();
+  }
   const failed = [info, roads].find(({ status }) => status === "error");
   if (failed?.status === "error") {
     return (
@@ -506,10 +527,7 @@ function Content() {
           title="Digital Twin unavailable"
           description={describeError(failed.error, "The Digital Twin could not be loaded.")}
           retryLabel="Reload Digital Twin"
-          onRetry={() => {
-            info.retry();
-            roads.retry();
-          }}
+          onRetry={reload}
         />
       </div>
     );
@@ -530,7 +548,13 @@ function Content() {
   }
   return (
     <>
-      <Explorer info={info.data} roads={roads.data.roads} reloadInfo={info.retry} />
+      <Explorer
+        key={info.data.version}
+        info={info.data}
+        roads={roads.data.roads}
+        reloadInfo={info.retry}
+        onReload={reload}
+      />
       <SourceFooter info={info.data} />
     </>
   );

@@ -1,3 +1,4 @@
+import asyncio
 import gzip
 import json
 import math
@@ -177,12 +178,46 @@ def test_summary_states_size_source_and_date(api: TestClient) -> None:
     assert summary["importance_spacing_m"] == 500
 
 
+def test_corrected_lanes_of_the_simulation_are_shown(
+    api: TestClient, database: Settings
+) -> None:
+    async def run(statement: str, *values: Any) -> None:
+        connection = await asyncpg.connect(
+            host=database.postgres_host,
+            port=database.postgres_port,
+            user=database.postgres_user,
+            password=database.postgres_password.get_secret_value(),
+            database=database.postgres_db,
+        )
+        try:
+            await connection.execute(statement, *values)
+        finally:
+            await connection.close()
+
+    adjusted = {"lanes": [{"osm_way_id": 1, "corrected": 1}]}
+    add = (
+        "INSERT INTO simulation.runs (network_id, network_sha256, version, program, "
+        "start_minute, end_minute, interval_minutes, few_vehicles, assumptions, results) "
+        "SELECT id, sha256, 'v1', 'SUMO', 360, 390, 15, 5, '[]', $1 FROM network.networks"
+    )
+    asyncio.run(run(add, json.dumps({"network": {"adjusted": adjusted}})))
+    try:
+        segment = get(api, "/segments/1000")
+        assert segment["lanes"] == {"value": 1, "source": "corrected"}
+        assert segment["mapped_lanes"] == 2
+        other = get(api, "/segments/2000")
+        assert (other["lanes"]["source"], other["mapped_lanes"]) == ("assumed", None)
+    finally:
+        asyncio.run(run("DELETE FROM simulation.runs"))
+
+
 def test_segment_separates_mapped_and_assumed_values(api: TestClient) -> None:
     segment = get(api, "/segments/1000")
 
     assert (segment["name"], segment["ref"]) == ("M.G. Road", "NH 1")
     assert segment["speed_kmh"] == {"value": 36, "source": "mapped"}
     assert segment["lanes"] == {"value": 2, "source": "assumed"}
+    assert segment["mapped_lanes"] is None
     assert segment["bridge"] == {"value": False, "source": "assumed"}
     assert segment["free_flow_seconds"] == 30
     assert segment["osm_url"] == "https://www.openstreetmap.org/way/1"

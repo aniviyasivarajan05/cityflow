@@ -192,6 +192,7 @@ export interface TwinServer extends ScenarioList {
 }
 
 export const createServer = (values: Partial<TwinServer> = {}): TwinServer => ({
+  version: twinInfo.version,
   worker: { state: "running" },
   scenarios: [createScenarioRow()],
   requests: [],
@@ -223,10 +224,14 @@ export function respondTwin(server: TwinServer, url: string, options?: RequestIn
     server.scenarios = [scenario, ...server.scenarios];
     return Response.json({ scenario, ...server.created }, { status: 201 });
   }
-  if (path === "/info") return Response.json(twinInfo);
-  if (path === "/roads") return Response.json({ roads: twinRoads });
+  if (path === "/info") return Response.json({ ...twinInfo, version: server.version });
+  if (path === "/roads") return Response.json({ version: server.version, roads: twinRoads });
   if (path === "/scenarios") {
-    return Response.json({ worker: server.worker, scenarios: server.scenarios });
+    return Response.json({
+      version: server.version,
+      worker: server.worker,
+      scenarios: server.scenarios,
+    });
   }
   if (path.startsWith("/scenarios/")) {
     return Response.json(createDetails(find(path.split("/")[2])));

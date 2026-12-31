@@ -18,9 +18,30 @@ key = "network.lane_width_m"
 label = "Width of a lane in metres"
 value = 3.5
 basis = "sourced"
-reason = "Half of the carriageway width of 7 to 8 m, surveyed on two main roads in Thrissur in 2004. Two-way roads with one lane in total are divided in half"
+reason = "Half of the carriageway width of 7 to 8 m, surveyed on two main roads in Thrissur in 2004. Two-way roads with one lane in total are divided in half, so each direction has 1.75 m"
 source = "https://www.adb.org/sites/default/files/project-documents//32300-02-thrissur-ind-tacr.pdf"
 source_title = "ADB TA 4106-IND, City Report Thrissur, table 9-18"
+
+[[assumption]]
+key = "network.lane_corrections"
+label = "Corrected lanes on one-way roads whose mapped number counts both directions"
+value = true
+basis = "assumed"
+reason = "Eleven carriageways of Ikkanda Varrier Road, Ikkanda Warrier Road, Shornur Road and TB Road have four mapped lanes, two for each direction, although the opposite direction is mapped separately. The simulation uses two. road_corrections.toml holds the evidence for each"
+
+[[assumption]]
+key = "network.narrow_roads"
+label = "Minor two-way roads without mapped lanes, and their width of a lane in metres"
+value = { classes = ["unclassified"], name_ending = "lane", lane_width_m = 2.75 }
+basis = "assumed"
+reason = "Minor through roads, and larger roads whose name ends in Lane, get 5.5 m for both directions instead of 7 m. This lies between one full lane and two, so cars can still pass each other. No width is mapped. The city report of 2004 calls the roads of the inner city generally narrow without giving widths"
+
+[[assumption]]
+key = "network.minor_road_speeds_kmh"
+label = "Speed on two-way minor roads without a mapped limit, in km/h"
+value = { narrow = 25, residential = 25 }
+basis = "assumed"
+reason = "Minor roads and larger roads named Lane get the speed of residential roads instead of 30 and 40 km/h. In the simulation, vehicles that meet do not slow each other down, so a lower speed stands for it. 20 km/h on residential roads was tested and not used, because no source supports it and more vehicles got stuck"
 
 [[assumption]]
 key = "network.open_lanes_below_m"

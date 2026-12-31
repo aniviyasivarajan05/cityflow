@@ -11,6 +11,7 @@ import {
   QualityPanel,
   SourceFooter,
 } from "@/components/traffic/method-panel";
+import { ReplacedResults } from "@/components/traffic/replaced-results";
 import { RoadPanel } from "@/components/traffic/road-panel";
 import { SimulatedLabel } from "@/components/traffic/simulated-label";
 import { SlowestRoads } from "@/components/traffic/slowest-roads";
@@ -81,7 +82,13 @@ function KeyFigures({ state }: { state: NetworkState }) {
   );
 }
 
-function Explorer({ info, roads }: { info: SimulationInfo; roads: SimulatedRoad[] }) {
+interface ExplorerProps {
+  info: SimulationInfo;
+  roads: SimulatedRoad[];
+  onReload: () => void;
+}
+
+function Explorer({ info, roads, onReload }: ExplorerProps) {
   const times = info.intervals.map(({ time }) => time);
   const [current, setCurrent] = useState(() => findSlowestTime(info.intervals));
   const [playing, setPlaying] = useState(false);
@@ -114,6 +121,10 @@ function Explorer({ info, roads }: { info: SimulationInfo; roads: SimulatedRoad[
   // Fading the content at every step of the playback would make it flicker.
   const shown =
     running && state.status === "success" ? { ...state, refreshing: false } : state;
+  // The results were replaced since the page was opened.
+  if ([state, day].some((r) => r.status === "success" && r.data.version !== info.version)) {
+    return <ReplacedResults onReload={onReload} />;
+  }
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-md border border-line bg-white px-4 py-3">
@@ -200,6 +211,10 @@ function Explorer({ info, roads }: { info: SimulationInfo; roads: SimulatedRoad[
 function Content() {
   const info = useQuery("info", getInfo);
   const roads = useQuery("roads", getRoads);
+  function reload() {
+    info.retry();
+    roads.retry();
+  }
   const failed = [info, roads].find(({ status }) => status === "error");
   if (failed?.status === "error") {
     return (
@@ -212,10 +227,7 @@ function Content() {
               : "The simulated traffic could not be loaded."
           }
           retryLabel="Reload simulated traffic"
-          onRetry={() => {
-            info.retry();
-            roads.retry();
-          }}
+          onRetry={reload}
         />
       </div>
     );
@@ -229,6 +241,9 @@ function Content() {
       </Loading>
     );
   }
+  if (!info.refreshing && !roads.refreshing && info.data.version !== roads.data.version) {
+    return <ReplacedResults onReload={reload} />;
+  }
   if (info.data.intervals.length === 0 || roads.data.roads.length === 0) {
     return (
       <p className="rounded-md border border-line bg-white p-4 text-ink-muted">
@@ -236,7 +251,14 @@ function Content() {
       </p>
     );
   }
-  return <Explorer info={info.data} roads={roads.data.roads} />;
+  return (
+    <Explorer
+      key={info.data.version}
+      info={info.data}
+      roads={roads.data.roads}
+      onReload={reload}
+    />
+  );
 }
 
 export function CityTraffic() {

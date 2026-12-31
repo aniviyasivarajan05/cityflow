@@ -187,9 +187,24 @@ def test_responses_are_cached(
     api: TestClient, cache: dict[str, tuple[str, int]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first = get(api, "/network?time=06:00")
-    assert list(cache) == [f"cityflow:simulation:1:{CITY}:network:06:00"]
+    [key] = cache
+    assert key.startswith(f"cityflow:simulation:2:{CITY}:v1-")
+    assert key.endswith(":network:06:00")
     monkeypatch.setattr("app.services.simulation.read_network", AsyncMock())
     assert get(api, "/network?time=06:00") == first
+
+
+def test_replaced_results_are_not_mixed_with_cached_ones(
+    api: TestClient, database: Settings
+) -> None:
+    paths = ("/info", "/roads", "/network?time=06:00", "/segments/1000")
+    assert {get(api, path)["version"] for path in paths} == {"v1"}
+    change = "UPDATE simulation.runs SET version = $1"
+    execute(database, change, "v2")
+    try:
+        assert {get(api, path)["version"] for path in paths} == {"v2"}
+    finally:
+        execute(database, change, "v1")
 
 
 @pytest.mark.parametrize("path", ["/info", "/roads", "/network?time=06:00", "/segments/1000"])
@@ -204,8 +219,8 @@ def test_missing_results_are_reported(
     assert not cache
 
 
-def test_results_of_an_earlier_network_are_not_shown(database: Settings) -> None:
-    async def change(value: str) -> None:
+def execute(database: Settings, statement: str, *values: Any) -> None:
+    async def run() -> None:
         connection = await asyncpg.connect(
             host=database.postgres_host,
             port=database.postgres_port,
@@ -214,16 +229,21 @@ def test_results_of_an_earlier_network_are_not_shown(database: Settings) -> None
             database=database.postgres_db,
         )
         try:
-            await connection.execute("UPDATE network.networks SET sha256 = $1", value)
+            await connection.execute(statement, *values)
         finally:
             await connection.close()
 
-    asyncio.run(change("newer"))
+    asyncio.run(run())
+
+
+def test_results_of_an_earlier_network_are_not_shown(database: Settings) -> None:
+    change = "UPDATE network.networks SET sha256 = $1"
+    execute(database, change, "newer")
     try:
         with TestClient(create_app(database)) as api:
             assert api.get(f"{BASE}/info").status_code == 503
     finally:
-        asyncio.run(change(SHA256))
+        execute(database, change, SHA256)
 
 
 def test_no_response_calls_the_data_live(api: TestClient) -> None:

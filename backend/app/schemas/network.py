@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-ValueSource = Literal["mapped", "assumed"]
+ValueSource = Literal["mapped", "assumed", "corrected"]
 
 
 class Coordinates(BaseModel):
@@ -132,7 +132,13 @@ class SegmentDetails(BaseModel):
     road_class: str
     road_group: str
     oneway: SourcedBool = Field(description="One-way traffic runs from start to end")
-    lanes: SourcedNumber = Field(description="Lanes of both directions together")
+    lanes: SourcedNumber = Field(
+        description="Lanes of both directions together. Corrected if the simulation of the "
+        "city centre uses another number than the source"
+    )
+    mapped_lanes: int | None = Field(
+        description="Number in the source if it was corrected"
+    )
     speed_kmh: SourcedNumber = Field(
         description="Mapped speed limit or an assumption, which is not a legal limit"
     )

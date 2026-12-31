@@ -1,6 +1,7 @@
 import argparse
 import logging
 import sys
+from functools import partial
 
 from redis.exceptions import RedisError
 
@@ -10,32 +11,48 @@ from simulation.errors import SimulationError
 from simulation.report import write_report
 from simulation.scenarios import read_settings
 from simulation.stages import Workflow
+from simulation.state import read_json
 from simulation.storage import load_results
 from simulation.trials import read_trials, run_trials
-from simulation.twin_storage import ScenarioStore
+from simulation.twin_storage import ScenarioStore, save_settings
 from simulation.worker import Worker, open_queue
 
 logger = logging.getLogger("simulation")
 
 
 def run_load(workflow: Workflow) -> None:
-    for name, count in load_results(workflow.paths).items():
+    if read_json(workflow.paths.summary)["version"] != workflow.version:
+        raise SimulationError(
+            "The results belong to other roads or assumptions. Run the simulate and summarise "
+            "stages first"
+        )
+    # Both pages change at the same moment, so earlier scenarios are outdated at once.
+    runner = ScenarioRunner(workflow, read_settings())
+    also = partial(save_settings, runner=runner)
+    for name, count in load_results(workflow.paths, also=also).items():
         logger.info("%s: %d", name, count)
 
 
 def run_setup(workflow: Workflow) -> None:
-    changed = ScenarioStore().save_settings(ScenarioRunner(workflow, read_settings()))
+    store, runner = ScenarioStore(), ScenarioRunner(workflow, read_settings())
+    store.migrate()
+    store.check_weekday(runner)
+    changed = store.save_settings(runner)
     logger.info("Settings of the Digital Twin: %s", "saved" if changed else "unchanged")
 
 
 def run_examples(workflow: Workflow) -> None:
     store, runner = ScenarioStore(), ScenarioRunner(workflow, read_settings())
+    store.migrate()
+    store.check_weekday(runner)
     store.save_settings(runner)
     logger.info("%d examples were added to the queue", store.add_examples(runner))
 
 
 def run_worker(workflow: Workflow) -> None:
     store, runner = ScenarioStore(), ScenarioRunner(workflow, read_settings())
+    store.migrate()
+    store.check_weekday(runner)
     store.save_settings(runner)
     try:
         Worker(runner, store, open_queue()).run()

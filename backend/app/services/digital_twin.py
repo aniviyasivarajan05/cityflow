@@ -428,6 +428,7 @@ async def list_scenarios(pool: asyncpg.Pool, settings: Settings) -> ScenarioList
         row = await fetch_settings(connection, settings.city_name)
         rows = await connection.fetch(LIST_QUERY, row["network_id"], MOST_LISTED)
     return ScenarioList(
+        version=row["version"],
         worker=await read_worker(settings),
         scenarios=[read_summary(scenario, row["version"]) for scenario in rows],
     )

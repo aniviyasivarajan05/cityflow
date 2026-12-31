@@ -155,6 +155,7 @@ class Worker:
                     "The roads or the settings of the simulation changed after this scenario "
                     "was added. Add it again"
                 )
+            self.check_roads()
             self.job = job
             with stay_awake():
                 self.simulate(job)
@@ -185,6 +186,15 @@ class Worker:
             shutil.rmtree(self.runner.get_case(number, 0).path.parent, ignore_errors=True)
             self.remove_old_baselines()
 
+    def check_roads(self) -> None:
+        """A result must not mix the roads of this process with replaced files."""
+        workflow = self.runner.workflow
+        if workflow.read_version() != workflow.version:
+            raise SimulationError(
+                "The simulated roads were replaced while the worker was running. Restart the "
+                "worker and add the scenario again"
+            )
+
     def simulate(self, job: Job) -> None:
         seeds = self.runner.settings.runs["seeds"]
         reused = all(
@@ -203,6 +213,7 @@ class Worker:
         )
         if job.stop.is_set():
             raise RunCancelledError("The scenario was cancelled")
+        self.check_roads()
         seconds = time.monotonic() - job.started
         if not self.store.finish(job.number, results, segments, seconds, reused):
             raise RunCancelledError("The scenario was cancelled")

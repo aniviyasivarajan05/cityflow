@@ -51,7 +51,8 @@ export interface NetworkSummary {
 
 export interface Sourced<T> {
   value: T;
-  source: "mapped" | "assumed";
+  /** Corrected values differ from the source on purpose. */
+  source: "mapped" | "assumed" | "corrected";
 }
 
 interface Place {
@@ -73,6 +74,8 @@ export interface SegmentDetails {
   road_class: string;
   oneway: Sourced<boolean>;
   lanes: Sourced<number>;
+  /** Number in the source if it was corrected. */
+  mapped_lanes: number | null;
   speed_kmh: Sourced<number>;
   bridge: Sourced<boolean>;
   tunnel: boolean;

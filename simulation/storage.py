@@ -1,7 +1,7 @@
 """Stores the results of a simulation in PostgreSQL, next to the road network."""
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import pandas as pd
@@ -36,6 +36,11 @@ WHERE (r.network_sha256, r.version, r.program, r.start_minute, r.end_minute,
 IS DISTINCT FROM (excluded.network_sha256, excluded.version, excluded.program,
     excluded.start_minute, excluded.end_minute, excluded.interval_minutes,
     excluded.few_vehicles, excluded.assumptions, excluded.results)
+"""
+FIND_VERSION = """
+SELECT r.version FROM simulation.runs r
+JOIN network.networks n ON n.id = r.network_id AND n.sha256 = r.network_sha256
+WHERE n.sha256 = %(sha256)s
 """
 FIND_RUN = "SELECT id FROM simulation.runs WHERE network_id = %(network_id)s"
 SEED_COLUMNS = [
@@ -127,8 +132,15 @@ def sync(
     )
 
 
-def load_results(paths: SimulationPaths, engine: Engine | None = None) -> dict[str, int]:
-    """Bring the database in line with the files, all or nothing."""
+def load_results(
+    paths: SimulationPaths,
+    engine: Engine | None = None,
+    also: Callable[[Cursor], int] | None = None,
+) -> dict[str, int]:
+    """Bring the database in line with the files, all or nothing.
+
+    `also` changes other tables in the same transaction and returns the number of rows.
+    """
     summary = read_json(paths.summary)
     counts = {}
     with open_transaction(engine) as cursor:
@@ -136,4 +148,6 @@ def load_results(paths: SimulationPaths, engine: Engine | None = None) -> dict[s
         for name, (keys, rows) in read_rows(paths, network, summary).items():
             counts[name], changes = sync(cursor, name, keys, rows, run)
             changed += changes
+        if also is not None:
+            changed += also(cursor)
     return counts | {"changed_rows": changed}

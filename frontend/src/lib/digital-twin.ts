@@ -80,6 +80,8 @@ export interface Scenario extends ScenarioRequest {
 }
 
 export interface ScenarioList {
+  /** Changes with the roads and the settings. */
+  version: string;
   worker: { state: WorkerState };
   scenarios: Scenario[];
 }
@@ -160,7 +162,8 @@ export const WORKER_COMMAND =
   ".\\.venv-simulation\\Scripts\\python.exe -m simulation worker";
 
 export const getTwinInfo = () => get<TwinInfo>(`${BASE}/info`, "levels");
-export const getTwinRoads = () => get<{ roads: TwinRoad[] }>(`${BASE}/roads`, "roads");
+export const getTwinRoads = () =>
+  get<{ version: string; roads: TwinRoad[] }>(`${BASE}/roads`, "roads");
 export const getScenarios = () => get<ScenarioList>(`${BASE}/scenarios`, "scenarios");
 /** The query is the id and the state, so that a finished scenario is loaded again. */
 export const getScenario = (query: string) =>

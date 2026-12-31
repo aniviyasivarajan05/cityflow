@@ -22,7 +22,8 @@ from simulation.state import read_json, write_json
 
 logger = logging.getLogger(__name__)
 
-DEMAND_GROUP = "demand"
+# Trials of these groups start from the chosen values
+CHOSEN_GROUPS = ("demand", "roads")
 TRIALS_FILE = Path(__file__).with_name("trials.toml")
 # The roads fill up before the measured hour, which lies in the published evening peak.
 WARM_UP_START, TRIAL_START, TRIAL_END = 16 * 3600 + 2400, 17 * 3600, 18 * 3600
@@ -42,8 +43,8 @@ def read_trials(path: Path = TRIALS_FILE) -> list[Trial]:
     trials = []
     for row in content.get("trial", []):
         # Settings were compared from the same starting point, which is kept when the
-        # chosen values change. Trials of the demand start from the chosen values.
-        start = {} if row["group"] == DEMAND_GROUP else content.get("start", {})
+        # chosen values change. Trials of the demand and the roads start from the chosen values.
+        start = {} if row["group"] in CHOSEN_GROUPS else content.get("start", {})
         change = start | row["change"]
         trials.append(Trial(**{**row, "change": change, "seeds": tuple(row["seeds"])}))
     if len({trial.name for trial in trials}) != len(trials):
@@ -57,7 +58,7 @@ def create_workflow(workflow: Workflow, trial: Trial) -> Workflow:
     assumptions = workflow.assumptions.replace_values(trial.change)
     other = Workflow(paths, workflow.network_paths, assumptions)
     # Reading the roads takes most of the time and is the same for all.
-    other.study, other.places = workflow.study, workflow.places
+    other.stored_study, other.places = workflow.stored_study, workflow.places
     return other
 
 

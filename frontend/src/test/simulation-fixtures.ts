@@ -121,6 +121,7 @@ const few: SegmentState = {
 export function createState(time: string): NetworkState {
   const index = times.indexOf(time);
   return {
+    version: info.version,
     time,
     until: times[index + 1] ?? "09:00",
     summary: intervals[index],
@@ -133,6 +134,7 @@ export function createState(time: string): NetworkState {
 export function createDay(id: number): SegmentDay {
   const road = roads.find((entry) => entry.id === id)!;
   return {
+    version: info.version,
     id,
     name: road.name,
     road_class: road.road_class,
@@ -168,7 +170,7 @@ export async function respond(url: string): Promise<Response> {
   const { pathname, searchParams } = new URL(url);
   const path = pathname.replace("/api/v1/simulation/", "");
   if (path === "info") return Response.json(info);
-  if (path === "roads") return Response.json({ roads });
+  if (path === "roads") return Response.json({ version: info.version, roads });
   if (path === "network") return Response.json(createState(searchParams.get("time")!));
   if (path.startsWith("segments/")) {
     return Response.json(createDay(Number(path.replace("segments/", ""))));

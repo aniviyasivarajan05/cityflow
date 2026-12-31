@@ -134,6 +134,7 @@ class ScenarioSummary(BaseModel):
 
 
 class ScenarioList(BaseModel):
+    version: str = Field(description="Scenarios with another version are outdated")
     worker: WorkerStatus
     scenarios: list[ScenarioSummary]
 

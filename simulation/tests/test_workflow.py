@@ -175,6 +175,37 @@ def test_loading_twice_changes_nothing(workflow: Workflow, engine: Engine) -> No
     assert count_rows(engine) == counts
 
 
+def test_an_interrupted_load_keeps_the_earlier_results(
+    workflow: Workflow, engine: Engine
+) -> None:
+    """The settings of the Digital Twin change in the same transaction."""
+    fill_network(engine, workflow)
+    load_results(workflow.paths, engine)
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE simulation.runs SET version = 'earlier'"))
+    counts = count_rows(engine)
+
+    def fail(cursor: object) -> int:
+        raise SimulationError("interrupted")
+
+    with pytest.raises(SimulationError, match="interrupted"):
+        load_results(workflow.paths, engine, also=fail)
+    with engine.connect() as connection:
+        version = connection.execute(text("SELECT version FROM simulation.runs")).scalar()
+    assert version == "earlier"
+    assert count_rows(engine) == counts
+    assert load_results(workflow.paths, engine, also=lambda cursor: 3)["changed_rows"] == 4
+
+
+def test_results_of_other_roads_are_not_loaded(
+    workflow: Workflow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "load_results", lambda *_, **__: pytest.fail("loaded"))
+    monkeypatch.setitem(workflow.__dict__, "version", "other")
+    with pytest.raises(SimulationError, match="other roads or assumptions"):
+        cli.run_load(workflow)
+
+
 def test_results_need_the_same_road_network(workflow: Workflow, engine: Engine) -> None:
     fill_network(engine, workflow, sha256="another")
     with pytest.raises(SimulationError, match="does not hold the road network"):

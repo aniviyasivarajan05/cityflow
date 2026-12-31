@@ -121,6 +121,7 @@ class SlowRoad(SegmentState):
 
 class NetworkState(BaseModel):
     kind: Literal["simulated"] = "simulated"
+    version: str = Field(description="Results with another version belong to other roads")
     time: str
     until: str
     summary: NetworkInterval
@@ -141,6 +142,7 @@ class SegmentInterval(BaseModel):
 
 class SegmentDay(BaseModel):
     kind: Literal["simulated"] = "simulated"
+    version: str = Field(description="Results with another version belong to other roads")
     id: int
     name: str | None
     road_class: str
