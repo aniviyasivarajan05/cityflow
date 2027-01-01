@@ -20,6 +20,7 @@ export interface ModelInformation {
   interval_level: number;
   congestion_ratio: number;
   factors: { all: Factor[]; congested: Factor[] };
+  factor_method: "shap" | "exchange";
 }
 
 export interface AvailableTimes {
@@ -138,6 +139,54 @@ export interface LevelAccuracy {
   }[];
 }
 
+interface ErrorFigures {
+  mae_kmh: number;
+  /** Standard deviation over the training runs, or null for a single run. */
+  mae_spread_kmh: number | null;
+  rmse_kmh: number;
+  rmse_spread_kmh: number | null;
+  coverage: number | null;
+}
+
+export interface ComparedHorizon {
+  horizon_minutes: number;
+  all: ErrorFigures;
+  congested: ErrorFigures;
+  average_recall: number;
+}
+
+export interface ComparedModel {
+  name: string;
+  label: string;
+  family: "baseline" | "machine_learning" | "neural_network";
+  /** Whether the stored forecasts come from this model. */
+  in_use: boolean;
+  training_runs: number;
+  horizons: ComparedHorizon[];
+  size: {
+    megabytes: number;
+    training_minutes: number;
+    forecast_milliseconds: number;
+  } | null;
+}
+
+export interface ErrorDifference {
+  /** Negative if the error is higher than that of the reference. */
+  improvement_percent: number;
+  interval: [number, number];
+  verdict: "better" | "worse" | "not_clear";
+}
+
+export interface ModelComparison {
+  in_use: string;
+  reference: string;
+  /** A network is chosen only if it is clearly better on the validation period. */
+  chosen: string;
+  test_windows: number;
+  models: ComparedModel[];
+  differences: { name: string; validation: ErrorDifference; test: ErrorDifference }[];
+}
+
 const BASE = "/api/v1/forecasts";
 
 // These take a query like the other loaders, although they have no parameters.
@@ -146,6 +195,8 @@ export const getTimes = () => get<AvailableTimes>(`${BASE}/times`, "issued_at");
 export const getAccuracy = () => get<Accuracy>(`${BASE}/accuracy`, "all");
 export const getLevelAccuracy = () =>
   get<LevelAccuracy>(`${BASE}/levels`, "horizons");
+export const getComparison = () =>
+  get<ModelComparison>(`${BASE}/comparison`, "models");
 export const getNetwork = (query: string) =>
   get<NetworkSnapshot>(`${BASE}/network?${query}`, "sensors");
 export const getSensorForecasts = (sensorId: string, query: string) =>

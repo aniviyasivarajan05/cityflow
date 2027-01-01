@@ -31,8 +31,7 @@ from forecasting.config import (
 from forecasting.datasets import Panel, find_windows
 from forecasting.errors import ForecastingError
 from forecasting.evaluation import CONGESTED_RATIO
-from forecasting.features import FEATURE_NAMES, FeatureBuilder
-from forecasting.models import MODELS
+from forecasting.features import FeatureBuilder
 from forecasting.registry import Forecaster
 from forecasting.reporting import LABELS
 from forecasting.state import read_json, write_json
@@ -269,7 +268,7 @@ def describe_model(forecaster: Forecaster, panel: Panel, paths: ForecastPaths) -
     start, end = panel.periods["test"]
     return {
         "model_type": LABELS[selected],
-        "features": len(FEATURE_NAMES),
+        "features": len(details["features"]),
         "interval_level": INTERVAL_LEVEL,
         "horizons_minutes": list(HORIZONS_MINUTES),
         "congestion_ratio": CONGESTED_RATIO,
@@ -290,7 +289,7 @@ def describe_model(forecaster: Forecaster, panel: Panel, paths: ForecastPaths) -
                     minutes: pick(rows, SEGMENTS) for minutes, rows in test["metrics"][name].items()
                 },
             }
-            for name in (*BASELINES, *MODELS)
+            for name in test["metrics"]
         ],
         "comparison": {
             minutes: {"baseline": rows["baseline"], **pick(rows, SEGMENTS)}
@@ -304,6 +303,7 @@ def describe_model(forecaster: Forecaster, panel: Panel, paths: ForecastPaths) -
             for minutes, rows in test["sensors"].items()
         },
         "factors": {name: describe_factors(name) for name in ("all", "congested")},
+        "factor_method": explained.get("method", "shap"),
         "factor_windows": explained["all"]["windows"],
     }
 
@@ -429,9 +429,14 @@ def store(replay: Replay, details: dict[str, Any], engine: Engine | None = None)
 
 
 def run(
-    panel: Panel, paths: ForecastPaths, estimate_only: bool = False, engine: Engine | None = None
+    panel: Panel,
+    paths: ForecastPaths,
+    estimate_only: bool = False,
+    engine: Engine | None = None,
+    forecaster: Forecaster | None = None,
 ) -> dict[str, Any]:
-    forecaster = Forecaster(paths.package)
+    """Replay the saved model, or another one that forecasts in the same way."""
+    forecaster = forecaster or Forecaster(paths.package)
     replay = Replay(panel, forecaster)
     count, megabytes = replay.estimate()
     logger.info(

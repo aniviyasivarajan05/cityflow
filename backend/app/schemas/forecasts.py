@@ -25,11 +25,13 @@ class Factor(BaseModel):
     feature: str
     label: str
     importance_kmh: float = Field(
-        description="Average size of the effect on the forecast, from SHAP values"
+        description="Average size of the effect on the forecast"
     )
 
 
 class Factors(BaseModel):
+    """Importance of the inputs from SHAP values, or from exchanging inputs."""
+
     all: list[Factor]
     congested: list[Factor]
 
@@ -63,6 +65,10 @@ class ModelInformation(Response):
         description="Traffic is congested below this share of the free-flow speed"
     )
     factors: Factors
+    factor_method: Literal["shap", "exchange"] = Field(
+        description="SHAP values, or the movement of the forecast when inputs are "
+        "exchanged between windows"
+    )
 
 
 class AvailableTimes(BaseModel):
@@ -242,3 +248,89 @@ class LevelAccuracy(Response):
     data_version: str
     levels: list[CongestionLevel] = Field(description="Slowest first")
     horizons: list[HorizonLevels]
+
+
+Spread = Annotated[
+    float | None,
+    Field(description="Standard deviation over the training runs. Null for one run"),
+]
+
+
+class ErrorFigures(BaseModel):
+    windows: int
+    mae_kmh: float = Field(description="Mean absolute error")
+    mae_spread_kmh: Spread
+    rmse_kmh: float = Field(description="Root mean squared error")
+    rmse_spread_kmh: Spread
+    coverage: float | None = Field(
+        description="Share of speeds inside the prediction interval. Null without one"
+    )
+
+
+class ComparedHorizon(BaseModel):
+    horizon_minutes: Minutes
+    all: ErrorFigures
+    congested: ErrorFigures
+    recall: dict[LevelKey, float | None] = Field(
+        description="Share of the observed readings of a level that were forecast with it"
+    )
+    average_recall: Share = Field(description="All levels count the same")
+
+
+class ModelSize(BaseModel):
+    parameters: int | None = Field(description="Null for models made of trees")
+    megabytes: float
+    training_minutes: float = Field(description="Average of the training runs")
+    forecast_milliseconds: float = Field(
+        description="One forecast of all sensors and horizons on a laptop processor"
+    )
+
+
+class ComparedModel(BaseModel):
+    name: str
+    label: str
+    family: Literal["baseline", "machine_learning", "neural_network"]
+    in_use: bool = Field(description="Whether the stored forecasts come from this model")
+    training_runs: int = Field(description="Figures are averages over these runs")
+    validation_mae_kmh: float = Field(description="Average of the horizons")
+    validation_mae_spread_kmh: Spread
+    horizons: list[ComparedHorizon]
+    size: ModelSize | None
+
+
+class ErrorDifference(BaseModel):
+    """How much lower the error is than that of the reference."""
+
+    improvement_percent: float = Field(description="Negative if the error is higher")
+    interval: tuple[float, float] = Field(
+        description="95% confidence interval, from resampling whole days"
+    )
+    verdict: Literal["better", "worse", "not_clear"]
+
+
+class HorizonDifference(ErrorDifference):
+    horizon_minutes: Minutes
+
+
+class NetworkDifference(BaseModel):
+    name: str
+    validation: ErrorDifference = Field(description="Average of the horizons")
+    test: ErrorDifference = Field(description="Average of the horizons")
+    horizons: list[HorizonDifference] = Field(description="On the test period")
+
+
+class ModelComparison(Response):
+    """All models on the same targets of the test period."""
+
+    data_version: str
+    comparison_version: str
+    in_use: str = Field(description="Label of the model that made the stored forecasts")
+    reference: str = Field(description="Label of the model the networks are compared with")
+    chosen: str = Field(
+        description="Label of the model chosen on the validation period. A network is "
+        "chosen only if it is clearly better than the reference"
+    )
+    validation_windows: int
+    test_windows: int
+    models: list[ComparedModel]
+    differences: list[NetworkDifference]

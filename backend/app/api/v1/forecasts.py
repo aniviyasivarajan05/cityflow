@@ -13,6 +13,7 @@ from app.schemas.forecasts import (
     Accuracy,
     AvailableTimes,
     LevelAccuracy,
+    ModelComparison,
     ModelInformation,
     NetworkSnapshot,
     SensorForecasts,
@@ -23,7 +24,7 @@ from app.services.cache import get_or_load
 from app.services.forecasts import TimeNotFoundError
 
 # Part of every cache key. Raise it when a response changes, so old entries are ignored.
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 
 router = APIRouter(
     prefix="/forecasts",
@@ -137,4 +138,17 @@ async def read_levels(settings: SettingsDep, database: DatabaseDep) -> LevelAccu
     """Observed against forecast congestion levels on the whole test period, by horizon."""
     return await get_cached(
         settings, "levels", LevelAccuracy, lambda: forecasts.read_levels(database)
+    )
+
+
+@router.get("/comparison")
+async def read_comparison(
+    settings: SettingsDep, database: DatabaseDep
+) -> ModelComparison:
+    """Every model, including neural networks, on the same targets of the test period."""
+    return await get_cached(
+        settings,
+        "comparison",
+        ModelComparison,
+        lambda: forecasts.read_comparison(database),
     )

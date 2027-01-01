@@ -36,7 +36,7 @@ export function FactorsPanel({ result }: { result: QueryResult<ModelInformation>
       }
     >
       <QueryContent result={result} subject="main factors" skeletonClass="m-4 h-68">
-        {({ factors }) => {
+        {({ factors, factor_method }) => {
           const rows = factors[condition].slice(0, ROWS);
           const highest = Math.max(...rows.map(({ importance_kmh }) => importance_kmh));
           return (
@@ -62,8 +62,10 @@ export function FactorsPanel({ result }: { result: QueryResult<ModelInformation>
                 ))}
               </ol>
               <p className="mt-3 text-xs text-ink-muted">
-                Average amount by which each input moves a forecast up or down (SHAP
-                values), over all horizons. A forecast is made at the issue time and applies
+                {factor_method === "shap"
+                  ? "Average amount by which each input moves a forecast up or down (SHAP values), over all horizons."
+                  : "Average amount by which a forecast moves when this input is exchanged with that of another sensor or time, over all horizons. Inputs are related, so the amounts do not add up."}{" "}
+                A forecast is made at the issue time and applies
                 to the target time. “Usual” refers to the same weekday and time
                 in the training period. These values describe how the model uses its
                 inputs. They do not show what causes congestion.

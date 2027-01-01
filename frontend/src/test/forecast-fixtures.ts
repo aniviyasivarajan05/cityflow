@@ -2,6 +2,7 @@ import type {
   Accuracy,
   LevelAccuracy,
   LevelScores,
+  ModelComparison,
   NetworkSnapshot,
   SensorForecasts,
 } from "@/lib/forecasts";
@@ -49,6 +50,7 @@ export const model = {
     all: [factor("Usual change in speed", 1.7)],
     congested: [factor("Latest usable speed", 6.2)],
   },
+  factor_method: "shap",
 };
 
 const place = { freeway: 85, direction: "S", latitude: 37.3, longitude: -121.9 };
@@ -173,6 +175,58 @@ export const accuracy: Accuracy = {
   ],
 };
 
+const createFigures = (mae_kmh: number, runs: boolean, coverage: number | null) => ({
+  mae_kmh,
+  mae_spread_kmh: runs ? 0.014 : null,
+  rmse_kmh: 2 * mae_kmh,
+  rmse_spread_kmh: runs ? 0.02 : null,
+  coverage,
+});
+const createModel = (
+  name: string,
+  label: string,
+  family: ModelComparison["models"][number]["family"],
+  error: number,
+): ModelComparison["models"][number] => {
+  const network = family === "neural_network";
+  const coverage = network || name === "xgboost" ? 0.797 : null;
+  return {
+    name,
+    label,
+    family,
+    in_use: name === "xgboost",
+    training_runs: network ? 3 : 1,
+    horizons: HORIZONS.map((horizon_minutes) => ({
+      horizon_minutes,
+      all: createFigures(error, network, coverage),
+      congested: createFigures(4 * error, network, coverage && 0.7),
+      average_recall: 0.692,
+    })),
+    size:
+      family === "baseline"
+        ? null
+        : { megabytes: 0.07, training_minutes: 21.5, forecast_milliseconds: 12.3 },
+  };
+};
+export const comparison: ModelComparison = {
+  in_use: "XGBoost",
+  reference: "XGBoost",
+  chosen: "XGBoost",
+  test_windows: 3_257_051,
+  models: [
+    createModel("last_value", "Last value", "baseline", 3.6),
+    createModel("xgboost", "XGBoost", "machine_learning", 2.62),
+    createModel("gru", "GRU", "neural_network", 2.8),
+  ],
+  differences: [
+    {
+      name: "gru",
+      validation: { improvement_percent: -6.9, interval: [-8.2, -5.5], verdict: "worse" },
+      test: { improvement_percent: 0.4, interval: [-1.1, 1.9], verdict: "not_clear" },
+    },
+  ],
+};
+
 export const notLoaded = () =>
   Response.json(
     {
@@ -194,6 +248,7 @@ export async function respond(url: string): Promise<Response> {
   if (path === "model") return Response.json(model);
   if (path === "accuracy") return Response.json(accuracy);
   if (path === "levels") return Response.json(levels);
+  if (path === "comparison") return Response.json(comparison);
   if (path === "network") {
     return Response.json(createNetwork(issuedAt, Number(searchParams.get("horizon"))));
   }

@@ -29,6 +29,7 @@ The frontend and backend run directly on the host. Docker Compose runs PostgreSQ
 | Backend | Python 3.12, FastAPI, Pydantic, HTTPX2, Shapely |
 | Data pipeline | Python 3.12, pandas, PyArrow, Shapely, igraph, SQLAlchemy, Alembic |
 | Forecasting | Python 3.12, scikit-learn, LightGBM, XGBoost, Optuna, MLflow |
+| Neural networks | Python 3.12, PyTorch |
 | Simulation | Python 3.12, Eclipse SUMO, NumPy, pandas, igraph |
 | Data services | PostgreSQL 17 with PostGIS 3.5, Redis 8 |
 | Testing | Pytest, Vitest, Testing Library |
@@ -136,15 +137,30 @@ py -3.12 -m venv .venv-forecasting
 
 A complete run takes several hours and can be interrupted and continued.
 
-The Forecast Center at http://localhost:3000/forecasts shows what the saved model would have forecast at past times of its test period, next to the speeds observed afterwards. It is a historical replay, not a live service. Load the forecasts into PostgreSQL first, which takes about two minutes and 290 MB:
+The Forecast Center at http://localhost:3000/forecasts shows what a trained model would have forecast at past times of the test period, next to the speeds observed afterwards. It is a historical replay, not a live service. Load the forecasts into PostgreSQL first, which takes about two minutes and 290 MB:
 
 ```powershell
 .\.venv-forecasting\Scripts\python.exe -m forecasting replay
 ```
 
+This loads the forecasts of XGBoost. The page shows the model that was loaded last. At present the Transformer described under [Neural networks](#neural-networks) is the preferred model.
+
 See [docs/forecasting.md](docs/forecasting.md) for the method and results and [docs/model-card.md](docs/model-card.md) for the intended use and limitations.
 
 `forecasting levels` scores the same forecasts by congestion level and takes about 15 seconds.
+
+### Neural networks
+
+`deep_learning/` trains a GRU, a temporal convolutional network and a small Transformer on the same windows and compares them with the models above. It has its own virtual environment and needs a finished run of `forecasting`:
+
+```powershell
+py -3.12 -m venv .venv-deeplearning
+.\.venv-deeplearning\Scripts\python.exe -m pip install -r deep_learning\requirements-dev.txt
+.\.venv-deeplearning\Scripts\python.exe -m deep_learning run
+.\.venv-deeplearning\Scripts\python.exe -m deep_learning replay
+```
+
+`run` takes several hours on a laptop processor. It saves a checkpoint after every epoch and continues from there when it is repeated. `replay` stores the forecasts of the chosen network and the comparison of all models for the Forecast Center, and needs about 285 MB. The Transformer had a clearly lower average error than XGBoost on the validation period, by 1.8%, so its forecasts are shown. See [docs/deep-learning.md](docs/deep-learning.md) for the method, the results and the choice of the model.
 
 ## Traffic simulation
 
@@ -225,6 +241,7 @@ The congestion levels free, slow, congested and severe are defined once, in [sha
 | `GET /api/v1/forecasts/sensors/{sensor_id}` | Speeds before `issued_at`, forecasts with 80% intervals and speeds afterwards |
 | `GET /api/v1/forecasts/accuracy` | Test errors by model and horizon, overall and in congestion |
 | `GET /api/v1/forecasts/levels` | Observed against forecast congestion levels by horizon, with a simple baseline |
+| `GET /api/v1/forecasts/comparison` | All models including neural networks on the same targets, with the spread between training runs and the model in use |
 | `GET /api/v1/alerts/info` | Both sources of alerts with their method, evaluation and numbers |
 | `GET /api/v1/alerts` | Alerts of one `source`; `kind`, `severity`, `status`, `start_date`, `end_date`, `simulated_day`, `sort`, `limit` and `offset` |
 | `GET /api/v1/alerts/points` | Places of all alerts that match the same filters, for a map |
@@ -252,7 +269,7 @@ The congestion levels free, slow, congested and severe are defined once, in [sha
 
 The analytics endpoints accept `start_date`, `end_date` and `day_type` (`all`, `weekday` or `weekend`), and return 503 if the database is unavailable.
 
-The forecast endpoints return 404 for an unknown time or sensor and 503 with the message "Forecasts have not been loaded" until `forecasting replay` has run. `issued_at` needs a time zone, `horizon` is 15, 30, 60 or 120 minutes, and `limit` is at most 500.
+The forecast endpoints return 404 for an unknown time or sensor and 503 with the message "Forecasts have not been loaded" until `forecasting replay` has run. `/forecasts/comparison` also needs `deep_learning load` or `deep_learning replay`. `issued_at` needs a time zone, `horizon` is 15, 30, 60 or 120 minutes, and `limit` is at most 500.
 
 The alert endpoints return 503 with the message "Alerts have not been loaded" until `alerts load` has run. `source` is `historical_replay` or `simulated`, and `limit` is at most 100.
 
@@ -271,6 +288,7 @@ The signal endpoints return 503 with the message "The comparison of signals has 
 .\.venv-pipeline\Scripts\python.exe -m pytest data_pipeline
 .\.venv-forecasting\Scripts\python.exe -m pytest forecasting
 .\.venv-forecasting\Scripts\python.exe -m pytest alerts
+.\.venv-deeplearning\Scripts\python.exe -m pytest deep_learning
 .\.venv-simulation\Scripts\python.exe -m pytest simulation
 npm.cmd --prefix frontend run lint
 npm.cmd --prefix frontend run typecheck
@@ -279,7 +297,7 @@ npm.cmd --prefix frontend run build
 docker compose config --quiet
 ```
 
-The tests do not need a running backend or an internet connection. The database tests of the pipeline, the forecasts, the alerts, the simulation and the traffic, alert, road network, route, simulation, Digital Twin and signal endpoints create temporary databases and are skipped when PostgreSQL is not running. All other tests run without Docker. The tests of the alerts use small invented readings and need neither the dataset nor a simulation. The simulation tests run SUMO on a small invented town for a few seconds.
+The tests do not need a running backend or an internet connection. The database tests of the pipeline, the forecasts, the neural networks, the alerts, the simulation and the traffic, alert, road network, route, simulation, Digital Twin and signal endpoints create temporary databases and are skipped when PostgreSQL is not running. All other tests run without Docker. The tests of the alerts use small invented readings and need neither the dataset nor a simulation. The tests of the neural networks train tiny networks on artificial data. The simulation tests run SUMO on a small invented town for a few seconds.
 
 ## Data and map attribution
 

@@ -25,6 +25,7 @@ REQUESTS = [
     ("/sensors/101", AT),
     ("/accuracy", {}),
     ("/levels", {}),
+    ("/comparison", {}),
 ]
 
 METRICS = {"windows": 10, "mae": 2.1234, "rmse": 4.5, "mape": 3.456}
@@ -96,6 +97,69 @@ LEVEL_RESULTS = {
 }
 
 
+FIGURES = {"windows": 10, "mae": 2.5, "rmse": 4.5, "mape": 3.0}
+NETWORK_FIGURES = FIGURES | {"mae_spread": 0.02, "rmse_spread": 0.03, "coverage": 0.79}
+DIFFERENCE = {
+    "improvement": -4.5,
+    "interval": [-6.0, -3.0],
+    "verdict": "worse",
+    "days": 36,
+    "days_better": 2,
+}
+
+
+def create_compared_model(name: str, label: str, family: str) -> dict[str, Any]:
+    network = family == "neural_network"
+    figures = NETWORK_FIGURES if network else FIGURES
+    shares = dict(zip(LEVEL_KEYS, (0.6, 0.5, None, 0.98), strict=True))
+    return {
+        "name": name,
+        "label": label,
+        "family": family,
+        "training_runs": 3 if network else 1,
+        "validation_mae": 2.9,
+        "validation_mae_spread": 0.01 if network else None,
+        "horizons": {
+            str(minutes): {
+                "all": figures,
+                "congested": figures,
+                "weekday_peak": figures,
+                "levels": shares | {"average": 0.69},
+            }
+            for minutes in HORIZONS
+        },
+        "size": {
+            "bytes": 120_000,
+            "parameters": 25_000,
+            "training_seconds": 1_230.0,
+            "forecast_milliseconds": 12.3,
+        }
+        if network
+        else None,
+    }
+
+
+COMPARISON_RESULTS = {
+    "data_version": "abc",
+    "run_id": "run1",
+    "reference": "xgboost",
+    "chosen": "xgboost",
+    "windows": {"validation": 20, "test": 10},
+    "models": [
+        create_compared_model("xgboost", "XGBoost", "machine_learning"),
+        create_compared_model("gru", "GRU", "neural_network"),
+    ],
+    "comparison": {
+        "gru": {
+            period: {
+                "all": dict.fromkeys(("average", *map(str, HORIZONS)), DIFFERENCE)
+            }
+            for period in ("validation", "test")
+        }
+    },
+}
+
+
 async def create_tables(connection: asyncpg.Connection) -> None:
     for statement in read_migrations():
         await connection.execute(statement)
@@ -124,6 +188,12 @@ async def fill(connection: asyncpg.Connection) -> None:
         "INSERT INTO traffic.forecast_level_results (run_id, results) VALUES ($1, $2)",
         run,
         json.dumps(LEVEL_RESULTS),
+    )
+    await connection.execute(
+        "INSERT INTO traffic.forecast_model_comparisons (run_id, version, results) "
+        "VALUES ($1, 'run1', $2)",
+        run,
+        json.dumps(COMPARISON_RESULTS),
     )
     ids = [
         await connection.fetchval(
@@ -426,5 +496,43 @@ def test_missing_level_results_are_reported(api: TestClient, database: Settings)
             database,
             "INSERT INTO traffic.forecast_level_results (run_id, results) VALUES ($1, $2)",
             rows[0]["run_id"],
+            rows[0]["results"],
+        )
+
+
+def test_comparison_names_the_model_in_use(api: TestClient) -> None:
+    results = get(api, "/comparison")
+
+    assert (results["in_use"], results["reference"]) == ("XGBoost", "XGBoost")
+    assert results["chosen"] == "XGBoost"
+    assert [model["in_use"] for model in results["models"]] == [True, False]
+    tree, network = results["models"]
+    assert network["family"] == "neural_network" and network["training_runs"] == 3
+    assert [row["horizon_minutes"] for row in network["horizons"]] == HORIZONS
+    first = network["horizons"][0]
+    assert first["all"]["mae_spread_kmh"] == 0.02 and first["all"]["coverage"] == 0.79
+    assert first["recall"]["slow"] is None and first["average_recall"] == 0.69
+    assert network["size"]["megabytes"] == 0.12
+    assert network["size"]["training_minutes"] == 20.5
+    assert tree["size"] is None and tree["horizons"][0]["all"]["coverage"] is None
+    difference = results["differences"][0]
+    assert difference["test"]["verdict"] == "worse"
+    assert difference["horizons"][0]["interval"] == [-6, -3]
+
+
+def test_missing_comparison_is_reported(api: TestClient, database: Settings) -> None:
+    from test_digital_twin import execute
+
+    table = "traffic.forecast_model_comparisons"
+    rows = execute(database, f"DELETE FROM {table} RETURNING *")
+    try:
+        message = get_message(api.get(f"{BASE}/comparison"), 503)
+        assert message == "The comparison of all models has not been loaded"
+    finally:
+        execute(
+            database,
+            f"INSERT INTO {table} (run_id, version, results) VALUES ($1, $2, $3)",
+            rows[0]["run_id"],
+            rows[0]["version"],
             rows[0]["results"],
         )

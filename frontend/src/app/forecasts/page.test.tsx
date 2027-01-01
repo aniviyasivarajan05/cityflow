@@ -3,8 +3,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CityProvider } from "@/components/city-provider";
 import { TopBar } from "@/components/top-bar";
 import {
+  comparison,
   createNetwork,
   createSensor,
+  model,
   notLoaded,
   respond,
 } from "@/test/forecast-fixtures";
@@ -241,4 +243,87 @@ test("missing results by level do not hide the forecasts", async () => {
     await screen.findByText("The results by congestion level could not be loaded."),
   ).toBeTruthy();
   expect(await screen.findByText("Sensor 2 on the map")).toBeTruthy();
+});
+
+const getModelCells = (name: RegExp) =>
+  within(screen.getByRole("table", { name: "All models on the test period" }))
+    .getByRole("rowheader", { name })
+    .closest("tr")!.textContent;
+
+test("compares all models and says which one makes the forecasts", async () => {
+  renderPage();
+
+  expect(
+    await screen.findByText("All forecasts shown on this page come from the XGBoost model."),
+  ).toBeTruthy();
+  expect(screen.getByText(/No neural network was clearly better than XGBoost/)).toBeTruthy();
+  expect(screen.getByText("Historical replay")).toBeTruthy();
+  expect(getModelCells(/^XGBoost/)).toContain("In use2.62");
+  expect(getModelCells(/^GRU/)).toContain("2.80± 0.014");
+  expect(getModelCells(/^Last value/)).not.toContain("±");
+  expect(screen.getByText(/same 3,257,051 windows/)).toBeTruthy();
+
+  const networks = screen.getByRole("table", { name: /^Error of the neural networks/ });
+  const cells = within(networks).getAllByRole("cell").map(({ textContent }) => textContent);
+  expect(cells).toEqual([
+    "6.9% higher5.5 to 8.2%Clearly higher error",
+    "0.4% lower−1.9 to 1.1%Not clear",
+  ]);
+  const sizes = screen.getByRole("table", { name: "Size and speed" });
+  expect(within(sizes).queryByRole("rowheader", { name: "Last value" })).toBeNull();
+});
+
+test("switches the measure and the conditions of the comparison", async () => {
+  renderPage();
+  await screen.findByText("All forecasts shown on this page come from the XGBoost model.");
+  const conditions = within(screen.getByRole("group", { name: "Conditions of the comparison" }));
+  const measures = within(screen.getByRole("group", { name: "Measure" }));
+
+  fireEvent.click(conditions.getByRole("button", { name: "Congested" }));
+  expect(getModelCells(/^GRU/)).toContain("11.20");
+  fireEvent.click(measures.getByRole("button", { name: "Interval" }));
+  expect(getModelCells(/^GRU/)).toContain("70.0%");
+  const table = screen.getByRole("table", { name: "All models on the test period" });
+  expect(within(table).queryByRole("rowheader", { name: "Last value" })).toBeNull();
+  fireEvent.click(measures.getByRole("button", { name: "Levels" }));
+  expect(getModelCells(/^Last value/)).toContain("69.2%");
+  expect(
+    conditions.getByRole<HTMLButtonElement>("button", { name: "Congested" }).disabled,
+  ).toBe(true);
+});
+
+test("a missing comparison does not hide the forecasts", async () => {
+  replace("/comparison", notLoaded);
+  renderPage();
+  expect(
+    await screen.findByText("The comparison of all models could not be loaded."),
+  ).toBeTruthy();
+  expect(await screen.findByText("Sensor 2 on the map")).toBeTruthy();
+});
+
+test("explains when a neural network has replaced the earlier model", async () => {
+  const models = comparison.models.map((model) => ({
+    ...model,
+    in_use: model.name === "gru",
+  }));
+  replace("/comparison", () =>
+    Response.json({ ...comparison, models, in_use: "GRU", chosen: "GRU" }),
+  );
+  renderPage();
+
+  expect(
+    await screen.findByText("All forecasts shown on this page come from the GRU model."),
+  ).toBeTruthy();
+  expect(screen.getByText(/clearly lower than that of XGBoost, so it replaced XGBoost/)).toBeTruthy();
+  expect(getModelCells(/^GRU/)).toContain("In use");
+  expect(screen.getByText(/5\.60 instead of 5\.24 km\/h on average over the horizons/)).toBeTruthy();
+  expect(getModelCells(/^XGBoost/)).not.toContain("In use");
+});
+
+test("describes how the main factors of a neural network were measured", async () => {
+  replace("/model", () => Response.json({ ...model, factor_method: "exchange" }));
+  renderPage();
+
+  expect(await screen.findByText(/exchanged with that of another sensor or time/)).toBeTruthy();
+  expect(screen.queryByText(/SHAP/)).toBeNull();
 });

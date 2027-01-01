@@ -13,19 +13,27 @@ from zoneinfo import ZoneInfo
 
 import asyncpg
 
-from app.core.levels import CONGESTED_RATIO
+from app.core.levels import CONGESTED_RATIO, LEVELS
 from app.schemas.forecasts import (
     Accuracy,
     AvailableTimes,
+    ComparedHorizon,
+    ComparedModel,
     DataSource,
+    ErrorDifference,
+    ErrorFigures,
     Factors,
+    HorizonDifference,
     HorizonForecast,
     HorizonLevels,
     HorizonSummary,
     LevelAccuracy,
     ModelAccuracy,
+    ModelComparison,
     ModelError,
     ModelInformation,
+    ModelSize,
+    NetworkDifference,
     NetworkSnapshot,
     Reading,
     SegmentAccuracy,
@@ -94,6 +102,9 @@ WHERE run_id = $1 AND issued_at = $2 AND horizon_minutes = ANY($3) AND sensor_id
 ORDER BY horizon_minutes
 """
 LEVELS_QUERY = "SELECT results FROM traffic.forecast_level_results WHERE run_id = $1"
+COMPARISON_QUERY = (
+    "SELECT results FROM traffic.forecast_model_comparisons WHERE run_id = $1"
+)
 TIME_EXISTS_QUERY = """
 SELECT EXISTS (
     SELECT FROM traffic.speed_forecasts WHERE run_id = $1 AND issued_at = $2
@@ -161,6 +172,8 @@ async def read_model(pool: asyncpg.Pool) -> ModelInformation:
         interval_level=details["interval_level"],
         congestion_ratio=CONGESTED_RATIO,
         factors=Factors.model_validate(details["factors"]),
+        # Runs stored before this field existed used SHAP values.
+        factor_method=details.get("factor_method", "shap"),
         **{name: details[name] for name in names},
     )
 
@@ -396,5 +409,99 @@ async def read_levels(pool: asyncpg.Pool) -> LevelAccuracy:
         horizons=[
             HorizonLevels(horizon_minutes=int(minutes), **values)
             for minutes, values in results["horizons"].items()
+        ],
+    )
+
+
+def build_compared_model(model: dict[str, Any], in_use: str) -> ComparedModel:
+    """`in_use` is the label of the model that made the stored forecasts."""
+
+    def get_figures(row: dict[str, Any]) -> ErrorFigures:
+        return ErrorFigures(
+            windows=row["windows"],
+            mae_kmh=row["mae"],
+            mae_spread_kmh=row.get("mae_spread"),
+            rmse_kmh=row["rmse"],
+            rmse_spread_kmh=row.get("rmse_spread"),
+            coverage=row.get("coverage"),
+        )
+
+    size = model["size"]
+    return ComparedModel(
+        name=model["name"],
+        label=model["label"],
+        family=model["family"],
+        in_use=model["label"] == in_use,
+        training_runs=model["training_runs"],
+        validation_mae_kmh=model["validation_mae"],
+        validation_mae_spread_kmh=model["validation_mae_spread"],
+        horizons=[
+            ComparedHorizon(
+                horizon_minutes=int(minutes),
+                all=get_figures(row["all"]),
+                congested=get_figures(row["congested"]),
+                recall={level["key"]: row["levels"][level["key"]] for level in LEVELS},
+                average_recall=row["levels"]["average"],
+            )
+            for minutes, row in model["horizons"].items()
+        ],
+        size=size
+        and ModelSize(
+            parameters=size["parameters"],
+            megabytes=round(size["bytes"] / 1e6, 2),
+            training_minutes=round(size["training_seconds"] / 60, 1),
+            forecast_milliseconds=size["forecast_milliseconds"],
+        ),
+    )
+
+
+def build_difference(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "improvement_percent": row["improvement"],
+        "interval": row["interval"],
+        "verdict": row["verdict"],
+    }
+
+
+async def read_comparison(pool: asyncpg.Pool) -> ModelComparison:
+    async with open_forecasts(pool) as (connection, run):
+        try:
+            stored = await connection.fetchval(COMPARISON_QUERY, run.id)
+        except asyncpg.UndefinedTableError:
+            stored = None
+    if stored is None:
+        raise ServiceUnavailableError("The comparison of all models has not been loaded")
+    results = json.loads(stored)
+    in_use = run.details["model_type"]
+    labels = {model["name"]: model["label"] for model in results["models"]}
+    return ModelComparison(
+        data_version=results["data_version"],
+        comparison_version=results["run_id"],
+        in_use=in_use,
+        reference=labels[results["reference"]],
+        chosen=labels[results["chosen"]],
+        validation_windows=results["windows"]["validation"],
+        test_windows=results["windows"]["test"],
+        models=[
+            build_compared_model(model, in_use) for model in results["models"]
+        ],
+        differences=[
+            NetworkDifference(
+                name=name,
+                validation=ErrorDifference(
+                    **build_difference(periods["validation"]["all"]["average"])
+                ),
+                test=ErrorDifference(
+                    **build_difference(periods["test"]["all"]["average"])
+                ),
+                horizons=[
+                    HorizonDifference(
+                        horizon_minutes=int(minutes), **build_difference(row)
+                    )
+                    for minutes, row in periods["test"]["all"].items()
+                    if minutes != "average"
+                ],
+            )
+            for name, periods in results["comparison"].items()
         ],
     )

@@ -23,6 +23,9 @@ LABELS = {
     "random_forest": "Random Forest",
     "lightgbm": "LightGBM",
     "xgboost": "XGBoost",
+    "gru": "GRU",
+    "tcn": "Temporal convolution",
+    "transformer": "Transformer",
 }
 SEGMENTS = {
     "all": "All",

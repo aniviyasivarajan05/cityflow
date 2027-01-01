@@ -4,6 +4,8 @@
 
 The models are trained on San Francisco Bay Area freeways in 2017. They are **not validated for Thrissur** and must not be used there. See the [model card](model-card.md) for the intended use.
 
+This document describes the baselines and the models based on trees. Neural networks were later compared on the same targets, and the Transformer among them now makes the forecasts in the Forecast Center. See [deep-learning.md](deep-learning.md).
+
 ## Commands
 
 The package has its own virtual environment. Commands are for PowerShell and start from the project root.
@@ -257,13 +259,13 @@ The interval between two forecasts determines the size of the database:
 
 | Table | Rows | Content |
 | --- | --- | --- |
-| `traffic.forecast_runs` | 1 | Model version, data version, issue interval, evaluation results and main factors |
+| `traffic.forecast_runs` | 1 per model | Model version, data version, issue interval, evaluation results and main factors |
 | `traffic.forecast_sensors` | 317 | Free-flow speed used by the model |
 | `traffic.speed_forecasts` | 2,177,348 | Issue time, target time, horizon, forecast, interval and later observed speed |
 | `traffic.observed_speeds` | 273,854 | Usable readings per sensor and hour |
 | `traffic.forecast_level_results` | 1 | Results by congestion level, written by `levels` |
 
-The tables take 285 MB including their indexes.
+The tables take 285 MB including their indexes. The figures are for XGBoost. The forecasts of the [chosen neural network](deep-learning.md#forecast-center) are a second run of the same size. The Forecast Center shows the run that was loaded last.
 
 - **Only earlier data.** Each forecast uses readings up to its issue time and statistics of the training period. A test compares stored forecasts with those made from data that ends at the issue time.
 - **Observed speeds.** Filled, invalid, missing and duplicated readings are stored as empty values, never as observed speeds.

@@ -9,6 +9,7 @@ import { TrafficSource } from "@/components/analytics/traffic-source";
 import { AccuracyPanel } from "@/components/forecasts/accuracy-panels";
 import { LevelsPanel } from "@/components/forecasts/levels-panel";
 import { FactorsPanel } from "@/components/forecasts/factors-panel";
+import { ModelsPanel } from "@/components/forecasts/models-panel";
 import { ReplayControls } from "@/components/forecasts/replay-controls";
 import { SensorForecastPanel } from "@/components/forecasts/sensor-forecast-panel";
 import { SlowdownTable } from "@/components/forecasts/slowdown-table";
@@ -19,6 +20,7 @@ import { ApiError } from "@/lib/api";
 import { RATIO_STEPS } from "@/lib/congestion";
 import {
   getAccuracy,
+  getComparison,
   getLevelAccuracy,
   getModel,
   getNetwork,
@@ -331,6 +333,7 @@ export function ForecastCenter() {
   const model = useQuery("model", getModel);
   const accuracy = useQuery("accuracy", getAccuracy);
   const levels = useQuery("levels", getLevelAccuracy);
+  const comparison = useQuery("comparison", getComparison);
   const ready = times.status === "success" && times.data.issued_at.length > 0;
 
   return (
@@ -358,6 +361,7 @@ export function ForecastCenter() {
         />
       )}
       {ready && <LevelsPanel result={levels} />}
+      {ready && <ModelsPanel result={comparison} />}
       {ready && model.status === "success" && <ModelNote model={model.data} />}
     </div>
   );

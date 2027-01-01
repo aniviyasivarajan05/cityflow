@@ -192,13 +192,15 @@ def build_report(results: dict[str, Any]) -> str:
     return "\n\n".join(parts) + "\n"
 
 
-def store(results: dict[str, Any], engine: Engine | None = None) -> int:
+def store(
+    results: dict[str, Any], engine: Engine | None = None, version: str = MODEL_VERSION
+) -> int:
     """Save the figures next to the replayed forecasts. Returns the number of changed rows."""
     values = {
         "results": json.dumps(results),
         "slug": dataset.SLUG,
         "name": MODEL_NAME,
-        "version": MODEL_VERSION,
+        "version": version,
         "data_version": results["data_version"],
     }
     with open_transaction(engine) as cursor:
