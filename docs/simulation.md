@@ -110,7 +110,7 @@ OpenStreetMap holds no lane markings for the area and few lane counts. At 883 ju
 
 - At 872 junctions at least one road has an assumed number of lanes.
 - At all 883 the turns permitted from each lane are chosen by `netconvert`.
-- 7 junction points have signals. The positions are mapped, one on Swaraj Round and six at Patturaikal Junction. Their timing is not known, so SUMO uses signals that react to waiting vehicles. Signals that are not mapped are missing.
+- 8 junction points have signals. 7 of them are mapped in OpenStreetMap, one on Swaraj Round at Shornur Road and six at Patturaikal Junction. `netconvert` guessed the other one, on Swaraj Round at College Road, where no signal is mapped. The timing of all signals is not known, so SUMO uses signals that react to waiting vehicles. Real signals that are not mapped are missing. See [signals.md](signals.md) for a comparison of signal plans.
 
 `guessed-junctions.csv` lists all of them with their position, roads and kind of guess.
 
@@ -142,7 +142,7 @@ Through trips enter and leave at the edge of the area. Local trips lead into the
 
 | Cause of delay | How it is simulated | Origin |
 | --- | --- | --- |
-| People crossing | Groups hold up all lanes of a main road at random times, more often in busy hours | 78 crossings: 23 mapped, the others assumed every 75 m on seven named central streets |
+| People crossing | Groups hold up all lanes of a main road at random times, more often in busy hours | 78 crossings: 22 mapped, the others assumed every 75 m on seven named central streets |
 | Buses at stops | Every bus stands in the outermost lane at each stop on its way, 25 s on average | 31 mapped stops within 15 m of a main road |
 | Autorickshaws, cars, two-wheelers and trucks at the kerb | Trips that start or end on main roads within 700 m of the centre block the outermost lane for 5 to 30 s on average | Assumed |
 | Parked vehicles | One of the three lanes of Swaraj Round is closed | Reports of [2004](https://www.adb.org/sites/default/files/project-documents//32300-02-thrissur-ind-tacr.pdf) and [2013](https://healthbridge.ca/dist/library/Livable_Cities_Thrissur_Report_2013.pdf) describe parking around the ring. The number of lanes is assumed |

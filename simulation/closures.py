@@ -207,11 +207,21 @@ class ScenarioRunner:
             logger.info("%s is already complete", folder.path)
             return
         folder.result.unlink(missing_ok=True)
+        options = self.prepare_options(folder, scenario, seed, self.paths.net)
+        seconds = run_program("sumo", options, folder.log, timeout, stop)
+        write_json(
+            folder.result,
+            {"seed": seed, "wall_seconds": round(seconds, 1), "inputs_sha256": checksum},
+        )
+
+    def prepare_options(
+        self, folder: CaseFolder, scenario: Scenario, seed: int, net: Path
+    ) -> list[str]:
+        """Options of SUMO for a run whose input files are in the folder."""
         times = Times.of(scenario, self.settings)
         write_outputs(folder, times.window_start, INTERVAL_MINUTES * 60)
-        options = build_options(
-            self.paths.net, folder, assumptions, seed, times.begin, times.end
-        )
+        assumptions = self.get_assumptions(scenario.level)
+        options = build_options(net, folder, assumptions, seed, times.begin, times.end)
         changes = {
             "--additional-files": f"{folder.additional},{folder.people},{folder.closure}",
             "--vehroute-output": folder.routes,
@@ -229,12 +239,7 @@ class ScenarioRunner:
             # Routes of uninformed drivers lead over roads that are closed on their way.
             "--ignore-route-errors",
         ]
-        seconds = run_program("sumo", options, folder.log, timeout, stop)
-        write_json(
-            folder.result,
-            {"seed": seed, "wall_seconds": round(seconds, 1), "inputs_sha256": checksum},
-        )
-
+        return options
 
     def run_closure(
         self,

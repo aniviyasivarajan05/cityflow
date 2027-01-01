@@ -12,7 +12,7 @@ export function Sidebar() {
       aria-label="Main"
       className="border-b border-line bg-white px-2 lg:sticky lg:top-14 lg:h-[calc(100dvh-3.5rem)] lg:w-48 lg:shrink-0 lg:border-r lg:border-b-0 lg:px-0 lg:py-4"
     >
-      <ul className="flex max-md:grid max-md:grid-cols-4 lg:flex-col">
+      <ul className="flex max-md:grid max-md:grid-cols-3 lg:flex-col">
         {navigation.map(({ label, href, icon: Icon }) => (
           <li key={href}>
             <Link

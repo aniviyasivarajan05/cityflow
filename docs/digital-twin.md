@@ -279,7 +279,7 @@ The API has no user accounts. Anyone who can reach it can start and cancel simul
 - Emergency vehicles, evacuation and access for residents are not modelled.
 - Traffic on the Round is below the estimate for 2004 at both levels, so real queues could be longer.
 - Traffic does not leave the study area, so detours over the bypass and queues beyond the edge are missing.
-- There are no signs, diversions, traffic police or changed signals, and drivers do not adapt over several days.
+- There are no signs, diversions, traffic police or changed signals (the separate [signal comparison](signals.md) does not include closures), and drivers do not adapt over several days.
 - During a festival, fewer or other trips would be made. The example keeps the usual demand of a weekday.
 - Narrow roads may carry more traffic than in reality. Widths and most numbers of lanes are assumed, vehicles that meet do not slow each other down, and side streets have no roadside activity. Detours through them may therefore look easier than they would be.
 - Three seeds show large and steady effects only.

@@ -10,6 +10,7 @@ from app.api.v1 import (
     live_data,
     network,
     routes,
+    signals,
     simulation,
 )
 
@@ -23,4 +24,5 @@ router.include_router(network.router)
 router.include_router(routes.router)
 router.include_router(simulation.router)
 router.include_router(digital_twin.router)
+router.include_router(signals.router)
 router.include_router(alerts.router)

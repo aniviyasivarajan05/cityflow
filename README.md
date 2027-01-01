@@ -2,7 +2,7 @@
 
 CityFlow is an intelligent urban mobility platform for traffic forecasting, congestion analysis, routing and simulation. The pilot city is Thrissur, Kerala, India, and the city is set through configuration.
 
-The current release provides an Overview page with an interactive city map, current weather and air quality, 24-hour forecast charts and system status, a Traffic Analytics page with historical freeway speeds from the San Francisco Bay Area, a Forecast Center that replays speed forecasts for past times in the same region, an Incident Center with alerts of unusual traffic in historical and in simulated data, a Road Network page with the drivable roads of the pilot city, a Route Planner that compares routes by car on these roads, a City Traffic page with a simulated weekday in the city centre, and a Digital Twin that closes roads in this simulation and compares the traffic. It is backed by an API with PostGIS and Redis. The mobility modules are listed under [Roadmap](#roadmap).
+The current release provides an Overview page with an interactive city map, current weather and air quality, 24-hour forecast charts and system status, a Traffic Analytics page with historical freeway speeds from the San Francisco Bay Area, a Forecast Center that replays speed forecasts for past times in the same region, an Incident Center with alerts of unusual traffic in historical and in simulated data, a Road Network page with the drivable roads of the pilot city, a Route Planner that compares routes by car on these roads, a City Traffic page with a simulated weekday in the city centre, a Digital Twin that closes roads in this simulation and compares the traffic, and a Signals page that compares traffic signal plans in the same simulation. It is backed by an API with PostGIS and Redis. The mobility modules are listed under [Roadmap](#roadmap).
 
 ## Architecture
 
@@ -170,6 +170,23 @@ If the virtual environment is older than this page, install `simulation\requirem
 
 The results show what happens in the simulation and must not be used to plan a closure. Emergency vehicle access is not modelled. See [docs/digital-twin.md](docs/digital-twin.md) for the demand levels, the method, the results of the examples and the limitations.
 
+## Signals
+
+The Signals page at http://localhost:3000/signals compares four signal plans at four junctions of the simulation: the default plan of the network tool, a fixed plan calculated with Webster's method, a vehicle-actuated plan and a max-pressure plan. Two junctions have signals that are mapped in OpenStreetMap. The signals at the other two are hypothetical and do not exist. Real signal timings are unknown.
+
+The page shows stored results and never starts a simulation. Calculate and load them once, after `simulation run`:
+
+```powershell
+.\.venv-simulation\Scripts\python.exe -m simulation signals-test
+.\.venv-simulation\Scripts\python.exe -m simulation signals-tune
+.\.venv-simulation\Scripts\python.exe -m simulation signals-compare
+.\.venv-simulation\Scripts\python.exe -m simulation signals-load
+```
+
+`signals-test` measures the speed of one run. All simulations together stop after 90 minutes at the latest. If the virtual environment is older than this page, install `simulation\requirements-dev.txt` again first.
+
+**The results must not be used to set real signals.** Emergency vehicles and coordinated signals are not modelled. See [docs/signals.md](docs/signals.md) for the choice of junctions, the safety rules, the method, the results and the limitations.
+
 ## Incident Center
 
 The Incident Center at http://localhost:3000/incidents lists unusual traffic from two separate sources: a replay of PEMS-BAY readings from May and June 2017, and simulated days in central Thrissur. An alert shows that traffic was unusual or that a sensor failed. **The cause is unknown**, and an alert is not an accident report. The page is not connected to any present traffic.
@@ -230,6 +247,8 @@ The congestion levels free, slow, congested and severe are defined once, in [sha
 | `POST /api/v1/digital-twin/scenarios` | Checks a scenario and adds it to the queue; 200 if an identical one exists, 422 with an explanation |
 | `GET /api/v1/digital-twin/scenarios/{id}` | State, progress and the comparison with the same traffic without the closure |
 | `POST /api/v1/digital-twin/scenarios/{id}/cancel` | Cancels a waiting or running scenario |
+| `GET /api/v1/signals/overview` | Signals of the study area by kind, compared junctions, safety rules with their sources, cases and seeds |
+| `GET /api/v1/signals/comparison` | Plans, green times and results of one `case` for one `scope`, `mapped` or `hypothetical` |
 
 The analytics endpoints accept `start_date`, `end_date` and `day_type` (`all`, `weekday` or `weekend`), and return 503 if the database is unavailable.
 
@@ -242,6 +261,8 @@ The road network endpoints return 503 with the message "The road network has not
 The simulation endpoints return 503 with the message "Simulated traffic has not been loaded" until `simulation run` or `simulation load` has run for the stored road network.
 
 The Digital Twin endpoints return 503 with the message "The Digital Twin has not been set up" until the worker or `simulation setup` has run once.
+
+The signal endpoints return 503 with the message "The comparison of signals has not been loaded" until `simulation signals-load` has run, and 422 for an unknown case.
 
 ## Testing
 
@@ -258,7 +279,7 @@ npm.cmd --prefix frontend run build
 docker compose config --quiet
 ```
 
-The tests do not need a running backend or an internet connection. The database tests of the pipeline, the forecasts, the alerts, the simulation and the traffic, alert, road network, route, simulation and Digital Twin endpoints create temporary databases and are skipped when PostgreSQL is not running. All other tests run without Docker. The tests of the alerts use small invented readings and need neither the dataset nor a simulation. The simulation tests run SUMO on a small invented town for a few seconds.
+The tests do not need a running backend or an internet connection. The database tests of the pipeline, the forecasts, the alerts, the simulation and the traffic, alert, road network, route, simulation, Digital Twin and signal endpoints create temporary databases and are skipped when PostgreSQL is not running. All other tests run without Docker. The tests of the alerts use small invented readings and need neither the dataset nor a simulation. The simulation tests run SUMO on a small invented town for a few seconds.
 
 ## Data and map attribution
 
@@ -273,7 +294,7 @@ The tests do not need a running backend or an internet connection. The database 
 | [TAG Data Book](https://www.gov.uk/government/publications/tag-data-book) | Fuel and CO₂ of a petrol car, UK Department for Transport | [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
 | [PEMS-BAY](https://doi.org/10.5281/zenodo.5146275) | Historical freeway speeds, San Francisco Bay Area | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
-Map, weather and air quality attribution appears on the map and at the foot of each page, and must stay visible. OpenStreetMap is also credited at the foot of the Road Network, Route Planner, City Traffic, Digital Twin and Incident Center pages, and the source of the CO₂ estimate at the foot of the Route Planner. Traffic data is credited at the foot of the Traffic Analytics, Forecast Center and Incident Center pages. Weather and air quality values are model estimates for the city coordinates, not readings from local sensors.
+Map, weather and air quality attribution appears on the map and at the foot of each page, and must stay visible. OpenStreetMap is also credited at the foot of the Road Network, Route Planner, City Traffic, Digital Twin, Signals and Incident Center pages, and the source of the CO₂ estimate at the foot of the Route Planner. Traffic data is credited at the foot of the Traffic Analytics, Forecast Center and Incident Center pages. Weather and air quality values are model estimates for the city coordinates, not readings from local sensors.
 
 ## Roadmap
 

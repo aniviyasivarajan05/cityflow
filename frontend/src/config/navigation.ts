@@ -1,6 +1,7 @@
 import {
   ChartColumn,
   ChartSpline,
+  CircleDot,
   Construction,
   LayoutDashboard,
   Route,
@@ -25,4 +26,5 @@ export const navigation: NavigationItem[] = [
   { label: "Route Planner", href: "/routes", icon: Route },
   { label: "City Traffic", href: "/city-traffic", icon: TrafficCone },
   { label: "Digital Twin", href: "/digital-twin", icon: Construction },
+  { label: "Signals", href: "/signals", icon: CircleDot },
 ];

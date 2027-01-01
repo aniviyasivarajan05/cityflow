@@ -30,13 +30,26 @@ def run_program(
     The program is ended if `stop` is set, if it takes too long or if this process ends.
     """
     program = Path(sumo.SUMO_HOME) / "bin" / name
+    return run_command(name, [program, *arguments], log, timeout, stop)
+
+
+def run_command(
+    name: str,
+    command: Sequence[str | Path],
+    log: Path,
+    timeout: float | None = None,
+    stop: threading.Event | None = None,
+    folder: Path | None = None,
+) -> float:
+    """Run any program in the same way as `run_program`, from `folder` if one is given."""
     log.parent.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
     # The variable applies to this process only. System settings stay as they are.
     environment = os.environ | {"SUMO_HOME": str(sumo.SUMO_HOME)}
     with log.open("w", encoding="utf-8") as output:
         process = subprocess.Popen(
-            [str(program), *map(str, arguments)],
+            [*map(str, command)],
+            cwd=folder,
             stdin=subprocess.DEVNULL,
             stdout=output,
             stderr=subprocess.STDOUT,

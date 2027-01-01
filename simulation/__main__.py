@@ -11,6 +11,9 @@ from simulation.days import DayRunner, read_day_settings, run_control
 from simulation.errors import SimulationError
 from simulation.report import write_report
 from simulation.scenarios import read_settings
+from simulation.signal_report import write_signal_report
+from simulation.signal_storage import load_signals
+from simulation.signal_study import SignalStudy
 from simulation.stages import Workflow
 from simulation.state import read_json
 from simulation.storage import load_results
@@ -77,6 +80,36 @@ def run_unused_road(workflow: Workflow) -> None:
     )
 
 
+def run_signal_test(workflow: Workflow) -> None:
+    logger.info("One run took %.0f seconds", SignalStudy(workflow).test()["seconds"])
+
+
+def run_signal_tuning(workflow: Workflow) -> None:
+    study = SignalStudy(workflow)
+    logger.info("Chosen with the tuning seeds: %s", study.tune()["chosen"])
+    logger.info("Minutes of simulation: %s", study.get_minutes())
+
+
+def run_signal_comparison(workflow: Workflow) -> None:
+    study = SignalStudy(workflow)
+    results = study.compare()
+    write_signal_report(study.folder / "signal-report.md", results, study.settings)
+    logger.info("Minutes of simulation: %s", results["minutes"])
+
+
+def run_signal_load(workflow: Workflow) -> None:
+    study = SignalStudy(workflow)
+    changed = load_signals(read_json(study.results), study)
+    logger.info("Signal comparison: %d changed rows", changed)
+
+
+SIGNAL_COMMANDS = {
+    "signals-test": (run_signal_test, "measure how long one run with signals takes"),
+    "signals-tune": (run_signal_tuning, "calculate the signal plans on the tuning seeds"),
+    "signals-compare": (run_signal_comparison, "compare the plans on the comparison seeds"),
+    "signals-load": (run_signal_load, "load the signal comparison into PostgreSQL"),
+}
+
 DAY_COMMANDS = {
     "days": (run_days, "simulate further normal days and days with incidents"),
     "control": (run_unused_road, "close an almost unused road, which should change nothing"),
@@ -106,7 +139,8 @@ def main(arguments: list[str] | None = None) -> int:
     trials = commands.add_parser("trials", help="compare settings on short runs")
     trials.add_argument("names", nargs="*", help="only these trials of trials.toml")
     commands.add_parser("run", help="run every stage above in order")
-    for name, (_, description) in (DAY_COMMANDS | TWIN_COMMANDS).items():
+    others = DAY_COMMANDS | TWIN_COMMANDS | SIGNAL_COMMANDS
+    for name, (_, description) in others.items():
         commands.add_parser(name, help=description)
     chosen_arguments = parser.parse_args(arguments)
     command = chosen_arguments.command
@@ -121,8 +155,8 @@ def main(arguments: list[str] | None = None) -> int:
                 raise SimulationError(f"Unknown trials: {', '.join(sorted(unknown))}")
             run_trials(workflow, names or None)
             return 0
-        if command in DAY_COMMANDS | TWIN_COMMANDS:
-            (DAY_COMMANDS | TWIN_COMMANDS)[command][0](workflow)
+        if command in others:
+            others[command][0](workflow)
             return 0
         # The test is part of the simulate stage.
         chosen = [name for name in STAGES if name != "test"] if command == "run" else [command]

@@ -82,6 +82,11 @@ class SimulationPaths:
         return self.root / "scenarios"
 
     @property
+    def signals(self) -> Path:
+        """Runs with different signal plans."""
+        return self.root / "signals"
+
+    @property
     def days(self) -> Path:
         """Further normal days and days with incidents."""
         return self.root / "days"

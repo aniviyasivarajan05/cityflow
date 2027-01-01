@@ -10,7 +10,7 @@
 | Forecasting | `forecasting/` | Training, evaluation and replay of speed forecasts on historical data |
 | Alerts | `alerts/` | Detection and evaluation of unusual traffic in historical readings and on simulated days |
 | Shared definitions | `shared/` | Congestion levels, read by all other parts |
-| Simulation | `simulation/` | Simulated weekday traffic in the city centre with Eclipse SUMO, and the worker of the Digital Twin |
+| Simulation | `simulation/` | Simulated weekday traffic in the city centre with Eclipse SUMO, the worker of the Digital Twin, and the comparison of signal plans |
 | PostgreSQL with PostGIS | `docker-compose.yml` | Relational and geospatial storage |
 | Redis | `docker-compose.yml` | Cache for weather, air quality, traffic analytics, forecasts, road network figures and simulated traffic, and queue of the Digital Twin |
 | Open-Meteo | External service | Weather and air quality data |
@@ -30,7 +30,8 @@ PostgreSQL stores the historical traffic data and the replayed forecasts in the 
 7. The forecasting package runs on demand from the command line. It reads the Parquet files and writes models and reports below `data/forecasting/`. Its `replay` command loads forecasts for past times into PostgreSQL. The backend reads these and never loads a model. See [forecasting.md](forecasting.md).
 8. The simulation package runs on demand from the command line. It builds a SUMO network from the saved OpenStreetMap extract and the stored road segments, adds bus stops and crossings, runs SUMO as a separate process for each repetition, writes its files below `data/simulation/` and loads summaries into PostgreSQL. The backend reads these and never starts a simulation. See [simulation.md](simulation.md).
 9. For the Digital Twin, the backend checks a scenario, stores it in PostgreSQL and adds its id to a list in Redis. The worker, `simulation worker`, is a separate process on the host. It takes one scenario at a time, runs SUMO with and without the closure and stores progress and results in PostgreSQL. See [digital-twin.md](digital-twin.md).
-10. The alerts package runs on demand from the command line in the environment of the forecasting package. It reads the Parquet files of the data pipeline and of `simulation days`, writes its results below `data/alerts/` and loads alerts into PostgreSQL. The backend reads these and never runs a detection. See [alerts.md](alerts.md).
+10. The signal comparison runs on demand with the `signals-` commands of the simulation package. Each run is a process of its own that contains SUMO and controls the signals second by second. `signals-load` stores plans and results in PostgreSQL. The backend only reads them. See [signals.md](signals.md).
+11. The alerts package runs on demand from the command line in the environment of the forecasting package. It reads the Parquet files of the data pipeline and of `simulation days`, writes its results below `data/alerts/` and loads alerts into PostgreSQL. The backend reads these and never runs a detection. See [alerts.md](alerts.md).
 
 Both data services listen on `127.0.0.1` only, so other machines on the network cannot reach them. Host port 5433 avoids a clash with a local PostgreSQL installation.
 
@@ -43,7 +44,7 @@ Both data services listen on `127.0.0.1` only, so other machines on the network 
 | `app/api/v1/` | Version 1 endpoints |
 | `app/core/` | Settings, logging and error handling |
 | `app/schemas/` | Response models |
-| `app/services/` | Open-Meteo client, traffic analytics, forecasts, alerts, road network, route planner, simulated traffic and response cache |
+| `app/services/` | Open-Meteo client, traffic analytics, forecasts, alerts, road network, route planner, simulated traffic, signal comparison and response cache |
 | `app/routing/` | Road graph in memory, search, alternatives, estimates and directions |
 | `app/database/` | PostgreSQL and Redis connections and readiness checks |
 
@@ -132,6 +133,13 @@ See [data-pipeline.md](data-pipeline.md#traffic-analysis) for definitions and fo
 - `worker.state` is `running`, `stopped` or, without Redis, `unknown`. It comes from a key in Redis that the worker renews and that expires after 20 seconds.
 - Responses are not cached, because states change within seconds.
 
+**Signals.** The endpoints under `/api/v1/signals` read the comparison of signal plans. See [signals.md](signals.md).
+
+- `/comparison` needs `case` and `scope`. `scope` is `mapped` or `hypothetical`, so results of signals that do not exist never mix with those of mapped signals. An unknown case returns 422, and the message names the valid ones.
+- `kind` is `mapped`, `guessed` or `hypothetical` for every signal.
+- `outdated` is `true` if the road network or the simulated weekday has changed since the comparison. The results stay available with this mark.
+- Both responses name their `version`, and the page asks to load again if two versions meet.
+
 **Unusual traffic.** The endpoints under `/api/v1/alerts` read the alerts stored by [`alerts load`](alerts.md) and change their status.
 
 - `source` is required and is `historical_replay` or `simulated`, so the two are never mixed. Alerts of the replay have times with a zone, and `start_date` and `end_date` are local to the data. Simulated alerts have the number of a day and local times, because simulated days have no date. A filter of the other source returns 422.
@@ -181,6 +189,8 @@ The Route Planner sets start and destination by road name or by a click on the m
 The City Traffic page shows the simulated weekday and says so beside its title and in every panel with results. It opens at the slowest time of the day. The time slider works with the arrow keys, and the playback waits until each step has loaded. Slower roads are darker and wider. Roads with too few vehicles are dashed and roads without a result dotted, so neither looks like a free-flowing road. The map needs a pointer, whereas the list of road names and the list of slowest roads select a road with the keyboard. Every value comes with its standard deviation between the repetitions, and problems and assumptions are part of the page.
 
 The Digital Twin page closes roads by a click on the map or, with the keyboard, by name. The map switches between choosing roads, the traffic before and after, and the difference. Roads with more traffic are solid, those with less dashed, and closed roads have white bars, so colour is not the only sign. Trips that were not completed are the first key figure, and every difference says whether it is clear or not clear with the number of repetitions. Queues at junctions are listed in these two groups, clear increases first. While a scenario waits or runs, the page asks for its state every 3 seconds, otherwise every 15 seconds. A notice with the start command appears if the worker is not running.
+
+The Signals page shows which signals are mapped, guessed or hypothetical by a filled, a white and a dashed mark, and always in words. The marks of the compared junctions are buttons, so they work with the keyboard. The choice of a junction also selects the group, mapped or hypothetical, because each group has its own reference. The phase diagram draws one cycle of every plan on a common scale and repeats all times as text. The notice that the results must not be used for real signals also stays visible while the page loads and after an error.
 
 All maps share `base-map.tsx`, which loads the map, its controls and its error state.
 

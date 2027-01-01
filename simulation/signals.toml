@@ -1,0 +1,193 @@
+# Settings of the signal comparison: rules, junctions, cases and seeds.
+#
+# Nothing in this file is a measurement at a real signal. The timings of the signals in
+# Thrissur are not known. The assumptions of the simulated weekday in assumptions.toml apply
+# as well. `source` names where a value comes from, or says that it is an assumption.
+
+# Rules that hold for every plan
+
+[rules.amber_s]
+value = 3
+unit = "seconds"
+label = "Amber"
+source = "IRC:93-1985, part IV, clause 2 allows 2 to 5 seconds. The network tool uses 3 seconds."
+
+[rules.all_red_s]
+value = 2
+unit = "seconds"
+label = "All red between conflicting directions"
+source = "IRC:93-1985, part IV, clause 5 names 2 seconds of steady red as the all-red phase"
+
+[rules.shortest_green_s]
+value = 10
+unit = "seconds"
+label = "Shortest green"
+source = "IRC:93-1985, part IV, clause 1. The time for pedestrians can make it longer."
+
+[rules.longest_green_s]
+value = 60
+unit = "seconds"
+label = "Longest green"
+source = "IRC:93-1985, part IV, clause 1"
+
+[rules.longest_cycle_s]
+value = 120
+unit = "seconds"
+label = "Longest cycle of a fixed plan"
+source = "IRC:93-1985, part II, clause 22.2"
+
+[rules.cycle_step_s]
+value = 5
+unit = "seconds"
+label = "Steps of the cycle of a fixed plan"
+source = "IRC:93-1985, part II, clause 22.2"
+
+[rules.walking_speed_ms]
+value = 1.2
+unit = "metres per second"
+label = "Walking speed"
+source = "IRC:93-1985, part II, clause 22.1"
+
+[rules.walking_start_s]
+value = 7
+unit = "seconds"
+label = "Time added for pedestrians to react"
+source = "IRC:93-1985, part II, clause 22.1"
+
+[rules.longest_red_s]
+value = 120
+unit = "seconds"
+label = "Longest red before the max-pressure plan must serve a phase"
+source = "Assumption, equal to the longest cycle in IRC:93-1985"
+
+# Values for the calculation of the plans
+
+[design.saturation_pcu_per_lane]
+value = 1890
+unit = "passenger car units per hour of green"
+label = "Saturation flow of a lane of 3.5 m"
+source = "Assumption. The value is often quoted in Indian signal design; no count was available."
+
+[design.passenger_car_units]
+value = { two_wheeler = 0.5, autorickshaw = 1.0, car = 1.0, bus = 3.0, truck = 3.0 }
+unit = "passenger car units"
+label = "Passenger car units by vehicle"
+source = "Assumption, in the range that is common in Indian traffic studies"
+
+[design.start_loss_s]
+value = 2
+unit = "seconds"
+label = "Green time lost when traffic starts and stops, for each phase"
+source = "Assumption, the usual value for Webster's method"
+
+[design.highest_flow_ratio]
+value = 0.9
+unit = "share"
+label = "Highest sum of flow ratios that Webster's formula is used for"
+source = "Assumption. The formula has no answer near 1, so the longest cycle is used instead."
+
+[design.reach_m]
+value = 120
+unit = "metres"
+label = "Length of an approach in which queues and waiting are measured"
+source = "Assumption"
+
+[design.default_gap_s]
+value = 3
+unit = "seconds"
+label = "Gap that ends a green in the default plan"
+source = "Default of SUMO for actuated signals"
+
+[design.default_shortest_s]
+value = 5
+unit = "seconds"
+label = "Shortest green of the default plan before the rules apply"
+source = "Written by the network tool"
+
+[design.default_longest_s]
+value = 50
+unit = "seconds"
+label = "Longest green of the default plan"
+source = "Written by the network tool"
+
+[design.detector_m]
+value = 30
+unit = "metres"
+label = "Length before the stop line in which a detector sees vehicles"
+source = "Assumption"
+
+[design.longest_green_factor]
+value = 1.5
+unit = "factor"
+label = "Longest green of the vehicle-actuated plan, as a multiple of the calculated fixed green"
+source = "Assumption"
+
+# Values that are chosen with the tuning seeds. The first one is kept unless another is better.
+
+[tuning]
+gap_s = [3, 2]
+decision_s = [5, 10]
+
+[runs]
+tuning_seeds = [101, 102, 103]
+comparison_seeds = [111, 112, 113, 114, 115]
+warm_up_minutes = 20
+clearing_minutes = 20
+# All simulations of the study together, measured on the clock
+limit_minutes = 90
+run_limit_minutes = 20
+
+[choice]
+# A hypothetical signal needs this many vehicles an hour on each of this many approaches in
+# the evening peak. 200 vehicles is the smallest side road in warrant 1 of IRC:93-1985.
+fewest_vehicles = 200
+fewest_approaches = 3
+
+[[junction]]
+key = "swaraj-round-north"
+name = "Swaraj Round and Shornur Road"
+signal = "2678439950"
+kind = "mapped"
+reason = "The only mapped signal on Swaraj Round. Traffic from Shornur Road meets the traffic of the Round."
+
+[[junction]]
+key = "patturaikal"
+name = "Patturaikal Junction"
+signal = "joinedS_36973273350_36973273410_54143407200_56202902780_#2more"
+kind = "mapped"
+reason = "Six mapped signals around a small ring that work as one. Five roads meet, so many directions conflict."
+
+[[junction]]
+key = "mg-road-west"
+name = "M.G. Road and Sankara Iyer Road"
+signal = "24636969150"
+kind = "hypothetical"
+reason = "The busiest junction without a signal in the simulation, with three busy approaches."
+
+[[junction]]
+key = "koorkancherry-road"
+name = "Koorkancherry Road and Ikkanda Varrier Road"
+signal = "75166729860"
+kind = "hypothetical"
+reason = "The second busiest junction without a signal that has three busy approaches."
+
+[[case]]
+key = "evening"
+label = "Evening peak"
+description = "Standard demand from 17:00 to 18:00"
+window = ["17:00", "18:00"]
+centre_trips = 0
+
+[[case]]
+key = "quiet"
+label = "Quieter period"
+description = "Standard demand from 14:00 to 15:00"
+window = ["14:00", "15:00"]
+centre_trips = 0
+
+[[case]]
+key = "higher"
+label = "Higher demand"
+description = "20,000 more trips a day through the centre, from 17:00 to 18:00"
+window = ["17:00", "18:00"]
+centre_trips = 20000
